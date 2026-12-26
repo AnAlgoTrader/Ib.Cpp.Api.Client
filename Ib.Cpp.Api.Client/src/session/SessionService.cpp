@@ -33,6 +33,10 @@ namespace session {
         observers_.remove(observer);
     }
 
+    void SessionService::addRequestOwner(core::IRequestOwner &owner) {
+        requestOwners_.push_back(&owner);
+    }
+
     int SessionService::nextOrderId() {
         return nextOrderId_.fetch_add(1);
     }
@@ -86,6 +90,14 @@ namespace session {
                 observers_.notify([&](observers::ConnectionObserver &o) { o.onWarning(msg); });
                 break;
             case core::MessageSeverity::Error: {
+                // An error for a pending request goes to its caller, not to onError.
+                if (msg.id() >= core::kFirstRequestId) {
+                    for (auto *owner: requestOwners_) {
+                        if (owner->onRequestError(msg)) {
+                            return;
+                        }
+                    }
+                }
                 {
                     std::lock_guard lock(mutex_);
                     lastError_ = std::to_string(msg.errorcode()) + " " + msg.errormsg();
@@ -111,6 +123,9 @@ namespace session {
             closed_ = true;
         }
         changed_.notify_all();
+        for (auto *owner: requestOwners_) {
+            owner->onDisconnected();
+        }
         observers_.notify([](observers::ConnectionObserver &o) { o.onConnectionClosed(); });
     }
 }

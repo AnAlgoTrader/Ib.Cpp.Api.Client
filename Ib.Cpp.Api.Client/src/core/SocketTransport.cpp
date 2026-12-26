@@ -53,9 +53,10 @@ namespace core {
         }
 
         void setTimeoutOption(const int fd, const int option, const std::chrono::milliseconds timeout) {
-            timeval value{};
-            value.tv_sec = static_cast<time_t>(timeout.count() / 1000);
-            value.tv_usec = timeout.count() % 1000 * 1000;
+            const timeval value{
+                .tv_sec = static_cast<time_t>(timeout.count() / 1000),
+                .tv_usec = timeout.count() % 1000 * 1000
+            };
             setsockopt(fd, SOL_SOCKET, option, &value, sizeof(value));
         }
     }

@@ -4,6 +4,7 @@
 
 #include "ConnectError.h"
 #include "ConnectionOptions.h"
+#include "contracts/ContractService.h"
 #include "core/Connection.h"
 #include "core/MessageDispatcher.h"
 #include "session/SessionService.h"
@@ -29,9 +30,13 @@ public:
 
     [[nodiscard]] session::SessionService &session() { return session_; }
 
+    [[nodiscard]] contracts::ContractService &contracts() { return contracts_; }
+
 private:
-    // Order matters: the connection uses the dispatcher and the session service.
+    // Order matters: each member uses the ones declared before it.
     core::MessageDispatcher dispatcher_;
     session::SessionService session_;
     core::Connection connection_;
+    core::RequestIds requestIds_;
+    contracts::ContractService contracts_;
 };

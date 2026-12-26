@@ -7,11 +7,13 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "ConnectError.h"
 #include "core/IConnectionListener.h"
 #include "core/MessageDispatcher.h"
 #include "core/ObserverList.h"
+#include "core/Request.h"
 #include "observers/ConnectionObserver.h"
 
 namespace session {
@@ -23,6 +25,10 @@ namespace session {
         void addObserver(std::shared_ptr<observers::ConnectionObserver> observer);
 
         void removeObserver(const std::shared_ptr<observers::ConnectionObserver> &observer);
+
+        // Routes request errors and disconnects to a service. Register before connecting;
+        // the owner must outlive the connection.
+        void addRequestOwner(core::IRequestOwner &owner);
 
         // Reserves and returns the next order id. Valid once connect() has succeeded.
         [[nodiscard]] int nextOrderId();
@@ -44,6 +50,7 @@ namespace session {
         void onErrorMessage(const protobuf::ErrorMessage &msg);
 
         core::ObserverList<observers::ConnectionObserver> observers_;
+        std::vector<core::IRequestOwner *> requestOwners_;
         std::atomic<int> nextOrderId_{0};
 
         std::mutex mutex_; // guards the fields below

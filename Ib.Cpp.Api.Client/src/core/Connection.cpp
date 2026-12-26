@@ -2,6 +2,8 @@
 
 #include <system_error>
 
+#include <google/protobuf/message_lite.h>
+
 #include "StartApiRequest.pb.h"
 #include "core/MessageFramer.h"
 #include "core/Protocol.h"
@@ -76,6 +78,7 @@ namespace core {
         // After the handshake an idle socket is normal.
         transport_.setReceiveTimeout(std::chrono::milliseconds::zero());
 
+        serverVersion_.store(ack.serverVersion);
         listener_.onOpening();
 
         protobuf::StartApiRequest request;

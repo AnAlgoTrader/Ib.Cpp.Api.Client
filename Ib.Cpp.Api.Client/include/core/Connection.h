@@ -38,7 +38,9 @@ namespace core {
 
         [[nodiscard]] bool isConnected() const;
 
-        [[nodiscard]] bool onReaderThread() const;
+        [[nodiscard]] bool onReaderThread() const override;
+
+        [[nodiscard]] int serverVersion() const override { return serverVersion_.load(); }
 
         bool send(int baseMsgId, const google::protobuf::MessageLite &message) override;
 
@@ -59,5 +61,6 @@ namespace core {
         std::mutex sendMutex_;      // keeps frames whole; also guards open/close of the socket
         std::thread reader_;
         std::atomic<State> state_{State::Disconnected};
+        std::atomic<int> serverVersion_{0};
     };
 }
