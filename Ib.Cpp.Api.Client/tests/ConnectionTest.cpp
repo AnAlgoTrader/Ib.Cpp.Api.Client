@@ -145,7 +145,7 @@ namespace {
     }
 
     void connectsAndReconnects() {
-        FakeTws server([](const int fd) { sendNextValidId(fd); });
+        const FakeTws server([](const int fd) { sendNextValidId(fd); });
         IbClient client;
         const auto recorder = std::make_shared<Recorder>();
         client.session().addObserver(recorder);
@@ -163,8 +163,8 @@ namespace {
     }
 
     void reconnectsAfterPeerDrop() {
-        std::atomic<int> sessions{0};
-        FakeTws server([&](const int fd) {
+        std::atomic sessions{0};
+        const FakeTws server([&](const int fd) {
             sendNextValidId(fd);
             if (++sessions == 1) {
                 std::this_thread::sleep_for(100ms);
@@ -211,7 +211,7 @@ namespace {
 
     void throwingObserverIsContained() {
         const FakeTws server([](const int fd) {
-            protobuf::ManagedAccounts accounts;
+            const protobuf::ManagedAccounts accounts;
             writeMessage(fd, core::kInManagedAccounts, accounts);
             sendNextValidId(fd);
         });

@@ -12,7 +12,7 @@ namespace core {
         thread_local const Connection *tlsReaderOf = nullptr;
 
         std::unexpected<ConnectError> failure(const int code, std::string message) {
-            return std::unexpected(ConnectError{code, std::move(message)});
+            return std::unexpected(ConnectError{.code = code, .message = std::move(message)});
         }
     }
 
@@ -135,8 +135,7 @@ namespace core {
         if (state_.load() != State::Connected) {
             return false;
         }
-        std::string error;
-        if (!transport_.sendAll(frame, error)) {
+        if (std::string error; !transport_.sendAll(frame, error)) {
             // A partial frame may be on the wire, so the stream is unusable.
             // The reader thread sees the shutdown and reports the close.
             transport_.shutdown();
@@ -160,7 +159,7 @@ namespace core {
         transport_.close();
     }
 
-    void Connection::readLoop(const observers::ConnectAck ack) {
+    void Connection::readLoop(const observers::ConnectAck& ack) {
         tlsReaderOf = this;
         listener_.onConnectAck(ack);
 
@@ -181,8 +180,7 @@ namespace core {
             }
 
             const int baseMsgId = fromProtobufMsgId(msgId);
-            const std::string_view payload(body.data() + kRawIntLen, body.size() - kRawIntLen);
-            if (dispatcher_.dispatch(baseMsgId, payload) == DispatchResult::ParseError) {
+            if (const std::string_view payload(body.data() + kRawIntLen, body.size() - kRawIntLen); dispatcher_.dispatch(baseMsgId, payload) == DispatchResult::ParseError) {
                 listener_.onLocalError(kErrBadMessage,
                                        "Could not parse message id " + std::to_string(baseMsgId));
             }
@@ -190,8 +188,7 @@ namespace core {
         }
 
         // If the state is still Connected, nobody asked for this close.
-        auto expected = State::Connected;
-        if (state_.compare_exchange_strong(expected, State::Disconnected)) {
+        if (auto expected = State::Connected; state_.compare_exchange_strong(expected, State::Disconnected)) {
             transport_.shutdown();
             listener_.onLocalError(kErrSocketException, error.empty() ? "Connection closed" : error);
         }

@@ -3,7 +3,6 @@
 #include <atomic>
 #include <expected>
 #include <mutex>
-#include <string>
 #include <thread>
 
 #include "ConnectError.h"
@@ -50,7 +49,7 @@ namespace core {
 
         void closeSocketLocked();
 
-        void readLoop(observers::ConnectAck ack);
+        void readLoop(const observers::ConnectAck& ack);
 
         const MessageDispatcher &dispatcher_;
         IConnectionListener &listener_;
