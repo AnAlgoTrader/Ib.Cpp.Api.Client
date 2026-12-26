@@ -7,14 +7,14 @@ namespace core {
             return;
         }
         std::lock_guard lock(mutex_);
-        if (std::find(observers_.begin(), observers_.end(), observer) == observers_.end()) {
+        if (std::ranges::find(observers_, observer) == observers_.end()) {
             observers_.push_back(std::move(observer));
         }
     }
 
     void ObserverRegistry::remove(const observers::ObserverPtr &observer) {
         std::lock_guard lock(mutex_);
-        observers_.erase(std::remove(observers_.begin(), observers_.end(), observer), observers_.end());
+        std::erase(observers_, observer);
     }
 
     void ObserverRegistry::clear() {
