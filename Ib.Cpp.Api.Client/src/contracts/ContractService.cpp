@@ -13,19 +13,6 @@
 #include "core/Protocol.h"
 
 namespace contracts {
-    namespace {
-        core::RequestError notSent() {
-            return {.code = core::kErrNotConnected, .message = "Not connected"};
-        }
-
-        template<typename T>
-        core::Result<T> calledFromCallback() {
-            return std::unexpected(core::RequestError{
-                .code = core::kErrCalledFromCallback, .message = "Blocking request called from a callback: use requestX()"
-            });
-        }
-    }
-
     ContractService::ContractService(core::MessageDispatcher &dispatcher, core::IMessageSender &sender,
                                      core::RequestIds &ids)
         : sender_(sender), ids_(ids) {
@@ -69,7 +56,7 @@ namespace contracts {
     // ---- sending ----------------------------------------------------------------
     // The entry is registered before sending, so a fast reply cannot be missed.
 
-    ContractService::Request<ContractList> ContractService::sendDetails(const protobuf::Contract &contract) {
+    core::Sent<ContractList> ContractService::sendDetails(const protobuf::Contract &contract) {
         const int reqId = ids_.next();
         auto [future, added] = details_.add(reqId);
 
@@ -77,12 +64,12 @@ namespace contracts {
         request.set_reqid(reqId);
         *request.mutable_contract() = contract;
         if (!sender_.send(core::kOutContractData, request)) {
-            details_.fail(reqId, notSent());
+            details_.fail(reqId, core::notSent());
         }
         return {.key = reqId, .future = future};
     }
 
-    ContractService::Request<SymbolMatches> ContractService::sendMatchingSymbols(const std::string &pattern) {
+    core::Sent<SymbolMatches> ContractService::sendMatchingSymbols(const std::string &pattern) {
         const int reqId = ids_.next();
         auto [future, added] = symbols_.add(reqId);
 
@@ -90,12 +77,12 @@ namespace contracts {
         request.set_reqid(reqId);
         request.set_pattern(pattern);
         if (!sender_.send(core::kOutMatchingSymbols, request)) {
-            symbols_.fail(reqId, notSent());
+            symbols_.fail(reqId, core::notSent());
         }
         return {.key = reqId, .future = future};
     }
 
-    ContractService::Request<OptionParameters> ContractService::sendOptionParameters(
+    core::Sent<OptionParameters> ContractService::sendOptionParameters(
         const std::string &symbol, const std::string &secType, const int conId, const std::string &futFopExchange) {
         const int reqId = ids_.next();
         auto [future, added] = optionParameters_.add(reqId);
@@ -109,37 +96,27 @@ namespace contracts {
             request.set_futfopexchange(futFopExchange);
         }
         if (!sender_.send(core::kOutSecDefOptParams, request)) {
-            optionParameters_.fail(reqId, notSent());
+            optionParameters_.fail(reqId, core::notSent());
         }
         return {.key = reqId, .future = future};
     }
 
-    ContractService::Request<PriceIncrements> ContractService::sendMarketRule(const int marketRuleId) {
+    core::Sent<PriceIncrements> ContractService::sendMarketRule(const int marketRuleId) {
         auto [future, added] = marketRules_.add(marketRuleId);
         if (added) {
             protobuf::MarketRuleRequest request;
             request.set_marketruleid(marketRuleId);
             if (!sender_.send(core::kOutMarketRule, request)) {
-                marketRules_.fail(marketRuleId, notSent());
+                marketRules_.fail(marketRuleId, core::notSent());
             }
         }
         return {.key = marketRuleId, .future = future};
     }
 
     template<typename T>
-    bool ContractService::expire(core::PendingRequests<T> &pending, const Request<T> &request,
-                                 const std::chrono::milliseconds timeout) {
-        if (request.future.wait_for(timeout) == std::future_status::ready) {
-            return false;
-        }
-        // If the reply lands between these two lines, fail() does nothing and the reply wins.
-        return pending.fail(request.key, {core::kErrTimeout, "Request timed out"});
-    }
-
-    template<typename T>
-    core::Result<T> ContractService::await(core::PendingRequests<T> &pending, const Request<T> &request,
+    core::Result<T> ContractService::await(core::PendingRequests<T> &pending, const core::Sent<T> &request,
                                            const std::chrono::milliseconds timeout) {
-        expire(pending, request, timeout);
+        core::expire(pending, request, timeout);
         return request.future.get();
     }
 
@@ -152,10 +129,10 @@ namespace contracts {
     core::Result<ContractList> ContractService::details(const protobuf::Contract &contract,
                                                         const std::chrono::milliseconds timeout) {
         if (sender_.onReaderThread()) {
-            return calledFromCallback<ContractList>();
+            return core::calledFromCallback();
         }
         const auto request = sendDetails(contract);
-        if (expire(details_, request, timeout) && sender_.serverVersion() >= core::kMinCancelContractDataServerVer) {
+        if (core::expire(details_, request, timeout) && sender_.serverVersion() >= core::kMinCancelContractDataServerVer) {
             protobuf::CancelContractData cancel;
             cancel.set_reqid(request.key);
             sender_.send(core::kOutCancelContractData, cancel);
@@ -170,7 +147,7 @@ namespace contracts {
     core::Result<SymbolMatches> ContractService::matchingSymbols(const std::string &pattern,
                                                                  const std::chrono::milliseconds timeout) {
         if (sender_.onReaderThread()) {
-            return calledFromCallback<SymbolMatches>();
+            return core::calledFromCallback();
         }
         return await(symbols_, sendMatchingSymbols(pattern), timeout);
     }
@@ -185,7 +162,7 @@ namespace contracts {
         const std::string &underlyingSymbol, const std::string &underlyingSecType, const int underlyingConId,
         const std::string &futFopExchange, const std::chrono::milliseconds timeout) {
         if (sender_.onReaderThread()) {
-            return calledFromCallback<OptionParameters>();
+            return core::calledFromCallback();
         }
         return await(optionParameters_,
                      sendOptionParameters(underlyingSymbol, underlyingSecType, underlyingConId, futFopExchange),
@@ -199,7 +176,7 @@ namespace contracts {
     core::Result<PriceIncrements> ContractService::marketRule(const int marketRuleId,
                                                               const std::chrono::milliseconds timeout) {
         if (sender_.onReaderThread()) {
-            return calledFromCallback<PriceIncrements>();
+            return core::calledFromCallback();
         }
         return await(marketRules_, sendMarketRule(marketRuleId), timeout);
     }
@@ -214,7 +191,7 @@ namespace contracts {
     }
 
     void ContractService::onDisconnected() {
-        const core::RequestError error{.code = core::kErrNotConnected, .message = "Disconnected before the reply"};
+        const auto error = core::disconnected();
         details_.failAll(error);
         symbols_.failAll(error);
         optionParameters_.failAll(error);

@@ -7,6 +7,7 @@
 #include "contracts/ContractService.h"
 #include "core/Connection.h"
 #include "core/MessageDispatcher.h"
+#include "history/HistoryService.h"
 #include "session/SessionService.h"
 
 // Composition root: wires the connection to the domain services and exposes them.
@@ -32,6 +33,8 @@ public:
 
     [[nodiscard]] contracts::ContractService &contracts() { return contracts_; }
 
+    [[nodiscard]] history::HistoryService &history() { return history_; }
+
 private:
     // Order matters: each member uses the ones declared before it.
     core::MessageDispatcher dispatcher_;
@@ -39,4 +42,5 @@ private:
     core::Connection connection_;
     core::RequestIds requestIds_;
     contracts::ContractService contracts_;
+    history::HistoryService history_;
 };

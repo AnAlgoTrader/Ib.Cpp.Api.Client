@@ -3,8 +3,10 @@
 IbClient::IbClient()
     : session_(dispatcher_),
       connection_(dispatcher_, session_),
-      contracts_(dispatcher_, connection_, requestIds_) {
+      contracts_(dispatcher_, connection_, requestIds_),
+      history_(dispatcher_, connection_, requestIds_) {
     session_.addRequestOwner(contracts_);
+    session_.addRequestOwner(history_);
 }
 
 IbClient::~IbClient() {

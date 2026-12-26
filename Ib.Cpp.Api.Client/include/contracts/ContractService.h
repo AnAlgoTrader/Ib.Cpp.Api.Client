@@ -9,6 +9,7 @@
 #include "PriceIncrement.pb.h"
 #include "SecDefOptParameter.pb.h"
 
+#include "core/Await.h"
 #include "core/IMessageSender.h"
 #include "core/MessageDispatcher.h"
 #include "core/PendingRequests.h"
@@ -69,27 +70,17 @@ namespace contracts {
         void onDisconnected() override;
 
     private:
-        template<typename T>
-        struct Request {
-            int key;
-            Future<T> future;
-        };
+        core::Sent<ContractList> sendDetails(const protobuf::Contract &contract);
 
-        Request<ContractList> sendDetails(const protobuf::Contract &contract);
+        core::Sent<SymbolMatches> sendMatchingSymbols(const std::string &pattern);
 
-        Request<SymbolMatches> sendMatchingSymbols(const std::string &pattern);
-
-        Request<OptionParameters> sendOptionParameters(const std::string &symbol, const std::string &secType,
+        core::Sent<OptionParameters> sendOptionParameters(const std::string &symbol, const std::string &secType,
                                                        int conId, const std::string &futFopExchange);
 
-        Request<PriceIncrements> sendMarketRule(int marketRuleId);
-
-        // Returns true if the request timed out here.
-        template<typename T>
-        static bool expire(core::PendingRequests<T> &pending, const Request<T> &request, std::chrono::milliseconds timeout);
+        core::Sent<PriceIncrements> sendMarketRule(int marketRuleId);
 
         template<typename T>
-        core::Result<T> await(core::PendingRequests<T> &pending, const Request<T> &request,
+        core::Result<T> await(core::PendingRequests<T> &pending, const core::Sent<T> &sent,
                               std::chrono::milliseconds timeout);
 
         void registerHandlers(core::MessageDispatcher &dispatcher);

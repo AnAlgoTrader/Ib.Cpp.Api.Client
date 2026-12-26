@@ -35,6 +35,9 @@ namespace core {
             case 2105:  // Historical data farm connection is broken
             case 2110:  // Connectivity between TWS and server is broken, will be restored
             case 2157:  // Sec-def data farm connection is broken
+            // Sent with a request id, but the request still goes ahead.
+            case 2174:  // Date-time given without a time zone
+            case 2176:  // Fractional sizes trimmed for this API version
                 return MessageSeverity::Warning;
 
             // Unknown codes are reported as errors (fail-safe).

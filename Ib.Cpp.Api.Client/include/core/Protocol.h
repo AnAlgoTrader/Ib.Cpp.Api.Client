@@ -15,8 +15,17 @@ namespace core {
 
     // CancelContractData is newer than the minimum server version.
     inline constexpr int kMinCancelContractDataServerVer = 215;
+    inline constexpr int kMinCancelHistoricalTicksServerVer = 215;
 
     // Outgoing message ids.
+    inline constexpr int kOutHistoricalData = 20;
+    inline constexpr int kOutCancelHistoricalData = 25;
+    inline constexpr int kOutHeadTimestamp = 87;
+    inline constexpr int kOutHistogramData = 88;
+    inline constexpr int kOutCancelHistogramData = 89;
+    inline constexpr int kOutCancelHeadTimestamp = 90;
+    inline constexpr int kOutHistoricalTicks = 96;
+    inline constexpr int kOutCancelHistoricalTicks = 107;
     inline constexpr int kOutContractData = 9;
     inline constexpr int kOutSecDefOptParams = 78;
     inline constexpr int kOutMatchingSymbols = 81;
@@ -35,6 +44,15 @@ namespace core {
     inline constexpr int kInSecDefOptParameterEnd = 76;
     inline constexpr int kInSymbolSamples = 79;
     inline constexpr int kInMarketRule = 93;
+    inline constexpr int kInHistoricalData = 17;
+    inline constexpr int kInHeadTimestamp = 88;
+    inline constexpr int kInHistogramData = 89;
+    inline constexpr int kInHistoricalDataUpdate = 90;
+    inline constexpr int kInHistoricalTicks = 96;
+    inline constexpr int kInHistoricalTicksBidAsk = 97;
+    inline constexpr int kInHistoricalTicksLast = 98;
+    inline constexpr int kInHistoricalSchedule = 106;
+    inline constexpr int kInHistoricalDataEnd = 108;
 
     // Local/TWS error codes used when reporting errors as protobuf::ErrorMessage.
     inline constexpr int kErrAlreadyConnected = 501;
@@ -48,6 +66,7 @@ namespace core {
     // Library-only codes, outside the TWS ranges.
     inline constexpr int kErrTimeout = -2;
     inline constexpr int kErrCalledFromCallback = -3;
+    inline constexpr int kErrInvalidArgument = -4;
 
     inline constexpr int kNoValidId = -1;
 
