@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(Ib.Cpp.Api.Client LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -111,7 +111,7 @@ target_link_libraries(ib_client PUBLIC Ib.Cpp.Api.Client::proto)
 # Convenience aggregate target for the project name.
 add_custom_target(Ib.Cpp.Api.Client ALL DEPENDS ib_client)
 
-# Example showing observer registration and connect/startApi.
+# Examples
 add_executable(ib_connect_example examples/ConnectExample.cpp)
 target_link_libraries(ib_connect_example PRIVATE ib_client)
 
