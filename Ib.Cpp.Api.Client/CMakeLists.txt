@@ -94,11 +94,10 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(ib_client STATIC
     src/IbClient.cpp
+    src/core/Connection.cpp
     src/core/MessageDispatcher.cpp
     src/core/MessageFramer.cpp
-    src/core/ObserverRegistry.cpp
     src/core/SocketTransport.cpp
-    src/session/SessionMessageDecoder.cpp
     src/session/SessionService.cpp
 )
 add_library(Ib.Cpp.Api.Client::client ALIAS ib_client)
@@ -114,6 +113,15 @@ add_custom_target(Ib.Cpp.Api.Client ALL DEPENDS ib_client)
 # Examples
 add_executable(ib_connect_example examples/ConnectExample.cpp)
 target_link_libraries(ib_connect_example PRIVATE ib_client)
+
+# Tests (run with: ctest --test-dir <build dir>)
+include(CTest)
+if(BUILD_TESTING)
+add_executable(ib_connection_test tests/ConnectionTest.cpp)
+target_link_libraries(ib_connection_test PRIVATE ib_client)
+add_test(NAME connection COMMAND ib_connection_test)
+set_tests_properties(connection PROPERTIES TIMEOUT 60)
+endif()
 
 message(STATUS "IBKR proto dir: ${IBKR_PROTO_DIR}")
 list(LENGTH IBKR_PROTO_FILES IBKR_PROTO_COUNT)

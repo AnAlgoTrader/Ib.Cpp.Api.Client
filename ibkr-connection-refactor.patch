@@ -1,0 +1,1832 @@
+diff --git a/Ib.Cpp.Api.Client/CMakeLists.txt b/Ib.Cpp.Api.Client/CMakeLists.txt
+index 0fc7ed2..d652a4e 100644
+--- a/Ib.Cpp.Api.Client/CMakeLists.txt
++++ b/Ib.Cpp.Api.Client/CMakeLists.txt
+@@ -94,11 +94,10 @@ endif()
+ # ---------------------------------------------------------------------------
+ add_library(ib_client STATIC
+     src/IbClient.cpp
++    src/core/Connection.cpp
+     src/core/MessageDispatcher.cpp
+     src/core/MessageFramer.cpp
+-    src/core/ObserverRegistry.cpp
+     src/core/SocketTransport.cpp
+-    src/session/SessionMessageDecoder.cpp
+     src/session/SessionService.cpp
+ )
+ add_library(Ib.Cpp.Api.Client::client ALIAS ib_client)
+@@ -115,6 +114,15 @@ add_custom_target(Ib.Cpp.Api.Client ALL DEPENDS ib_client)
+ add_executable(ib_connect_example examples/ConnectExample.cpp)
+ target_link_libraries(ib_connect_example PRIVATE ib_client)
+ 
++# Tests (run with: ctest --test-dir <build dir>)
++include(CTest)
++if(BUILD_TESTING)
++add_executable(ib_connection_test tests/ConnectionTest.cpp)
++target_link_libraries(ib_connection_test PRIVATE ib_client)
++add_test(NAME connection COMMAND ib_connection_test)
++set_tests_properties(connection PROPERTIES TIMEOUT 60)
++endif()
++
+ message(STATUS "IBKR proto dir: ${IBKR_PROTO_DIR}")
+ list(LENGTH IBKR_PROTO_FILES IBKR_PROTO_COUNT)
+ message(STATUS "IBKR proto count: ${IBKR_PROTO_COUNT}")
+\ No newline at end of file
+diff --git a/Ib.Cpp.Api.Client/examples/ConnectExample.cpp b/Ib.Cpp.Api.Client/examples/ConnectExample.cpp
+index 36345a4..ac3437a 100644
+--- a/Ib.Cpp.Api.Client/examples/ConnectExample.cpp
++++ b/Ib.Cpp.Api.Client/examples/ConnectExample.cpp
+@@ -46,14 +46,15 @@ namespace {
+ int main() {
+     IbClient client;
+     const auto observer = std::make_shared<MyObserver>();
+-    client.addObserver(observer);
++    client.session().addObserver(observer);
+ 
+     ConnectionOptions options;
+     options.host = "127.0.0.1";
+-    options.port = 4001;
++    options.port = 4002; // Gateway paper
+     options.clientId = 0;
+ 
+-    if (!client.connect(options)) {
++    if (const auto result = client.connect(options); !result) {
++        std::cerr << "connect failed: " << result.error().code << " " << result.error().message << std::endl;
+         return 1;
+     }
+ 
+diff --git a/Ib.Cpp.Api.Client/include/ConnectError.h b/Ib.Cpp.Api.Client/include/ConnectError.h
+new file mode 100644
+index 0000000..a5d5a3f
+--- /dev/null
++++ b/Ib.Cpp.Api.Client/include/ConnectError.h
+@@ -0,0 +1,8 @@
++#pragma once
++
++#include <string>
++
++struct ConnectError {
++    int code = 0; // TWS-style error code (see core/Protocol.h)
++    std::string message;
++};
+diff --git a/Ib.Cpp.Api.Client/include/ConnectionOptions.h b/Ib.Cpp.Api.Client/include/ConnectionOptions.h
+index 435ca0e..1c1aa7a 100644
+--- a/Ib.Cpp.Api.Client/include/ConnectionOptions.h
++++ b/Ib.Cpp.Api.Client/include/ConnectionOptions.h
+@@ -1,11 +1,17 @@
+ #pragma once
+ 
++#include <chrono>
+ #include <string>
+ 
+ struct ConnectionOptions {
+     std::string host = "127.0.0.1";
+-    int port = 7497; // Default port value, change if needed
++    int port = 7497; // TWS paper. TWS live: 7496, Gateway paper: 4002, Gateway live: 4001.
+     int clientId = 0;
+     std::string optionalCapabilities;
+     std::string connectOptions;
++
++    std::chrono::milliseconds connectTimeout{3000};   // TCP connect, per resolved address
++    std::chrono::milliseconds handshakeTimeout{5000}; // server's connect ack
++    std::chrono::milliseconds readyTimeout{10000};    // nextValidId after StartApi
++    std::chrono::milliseconds sendTimeout{5000};      // a stalled send drops the connection
+ };
+diff --git a/Ib.Cpp.Api.Client/include/IbClient.h b/Ib.Cpp.Api.Client/include/IbClient.h
+index f3abc3d..e787677 100644
+--- a/Ib.Cpp.Api.Client/include/IbClient.h
++++ b/Ib.Cpp.Api.Client/include/IbClient.h
+@@ -1,34 +1,37 @@
+ #pragma once
+ 
++#include <expected>
++
++#include "ConnectError.h"
+ #include "ConnectionOptions.h"
++#include "core/Connection.h"
+ #include "core/MessageDispatcher.h"
+-#include "core/ObserverRegistry.h"
+-#include "observers/IbObserver.h"
+ #include "session/SessionService.h"
+ 
+-// Public facade: exposes all API methods to the user and delegates to domain services.
++// Composition root: wires the connection to the domain services and exposes them.
++// Domain methods live on the services (client.session(), later client.orders(), ...).
+ class IbClient {
+ public:
+     IbClient();
+ 
+-    ~IbClient() = default;
++    ~IbClient();
+ 
+     IbClient(const IbClient &) = delete;
+ 
+     IbClient &operator=(const IbClient &) = delete;
+ 
+-    bool connect(const ConnectionOptions &options = {});
++    // Returns once the session is ready (nextValidId received). Not callable from a callback.
++    std::expected<void, ConnectError> connect(const ConnectionOptions &options = {});
+ 
+     void disconnect();
+ 
+     [[nodiscard]] bool isConnected() const;
+ 
+-    void addObserver(observers::ObserverPtr observer);
+-
+-    void removeObserver(const observers::ObserverPtr &observer);
++    [[nodiscard]] session::SessionService &session() { return session_; }
+ 
+ private:
+-    core::ObserverRegistry observers_;
++    // Order matters: the connection uses the dispatcher and the session service.
+     core::MessageDispatcher dispatcher_;
+     session::SessionService session_;
++    core::Connection connection_;
+ };
+diff --git a/Ib.Cpp.Api.Client/include/core/Connection.h b/Ib.Cpp.Api.Client/include/core/Connection.h
+new file mode 100644
+index 0000000..c5c1ff9
+--- /dev/null
++++ b/Ib.Cpp.Api.Client/include/core/Connection.h
+@@ -0,0 +1,64 @@
++#pragma once
++
++#include <atomic>
++#include <expected>
++#include <mutex>
++#include <string>
++#include <thread>
++
++#include "ConnectError.h"
++#include "ConnectionOptions.h"
++#include "core/IConnectionListener.h"
++#include "core/IMessageSender.h"
++#include "core/MessageDispatcher.h"
++#include "core/SocketTransport.h"
++
++namespace core {
++    // Owns the socket, the reader thread and the send lock.
++    //
++    // Threading rules:
++    //  - connect() and disconnect() may be called from any thread.
++    //  - Callbacks run on the reader thread; keep them short.
++    //  - From a callback, send() and disconnect() are allowed, connect() is rejected.
++    //  - Do not destroy the connection from a callback.
++    class Connection : public IMessageSender {
++    public:
++        Connection(const MessageDispatcher &dispatcher, IConnectionListener &listener);
++
++        ~Connection() override;
++
++        Connection(const Connection &) = delete;
++
++        Connection &operator=(const Connection &) = delete;
++
++        std::expected<void, ConnectError> connect(const ConnectionOptions &options);
++
++        // From another thread: returns after the reader thread has finished.
++        // From a callback: only requests the shutdown and returns at once.
++        void disconnect();
++
++        [[nodiscard]] bool isConnected() const;
++
++        [[nodiscard]] bool onReaderThread() const;
++
++        bool send(int baseMsgId, const google::protobuf::MessageLite &message) override;
++
++    private:
++        enum class State { Disconnected, Connecting, Connected, Closing };
++
++        void stopReaderLocked();
++
++        void closeSocketLocked();
++
++        void readLoop(observers::ConnectAck ack);
++
++        const MessageDispatcher &dispatcher_;
++        IConnectionListener &listener_;
++        SocketTransport transport_;
++
++        std::mutex lifecycleMutex_; // serializes connect/disconnect; never held during callbacks
++        std::mutex sendMutex_;      // keeps frames whole; also guards open/close of the socket
++        std::thread reader_;
++        std::atomic<State> state_{State::Disconnected};
++    };
++}
+diff --git a/Ib.Cpp.Api.Client/include/core/IConnectionListener.h b/Ib.Cpp.Api.Client/include/core/IConnectionListener.h
+new file mode 100644
+index 0000000..2cf5742
+--- /dev/null
++++ b/Ib.Cpp.Api.Client/include/core/IConnectionListener.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++#include <string>
++#include "observers/ConnectionObserver.h"
++
++namespace core {
++    // How core::Connection reports what happens on the wire.
++    class IConnectionListener {
++    public:
++        virtual ~IConnectionListener() = default;
++
++        // Called inside connect() before the reader thread starts. Reset per-connection
++        // state here. Must not call back into the connection or run user code.
++        virtual void onOpening() = 0;
++
++        // Everything below is called on the reader thread.
++        virtual void onConnectAck(const observers::ConnectAck &ack) = 0;
++
++        virtual void onLocalError(int code, const std::string &message) = 0;
++
++        // Exactly once for every connection that reached the reader thread.
++        virtual void onClosed() = 0;
++    };
++}
+diff --git a/Ib.Cpp.Api.Client/include/core/IMessageDecoder.h b/Ib.Cpp.Api.Client/include/core/IMessageDecoder.h
+deleted file mode 100644
+index 8600850..0000000
+--- a/Ib.Cpp.Api.Client/include/core/IMessageDecoder.h
++++ /dev/null
+@@ -1,14 +0,0 @@
+-#pragma once
+-
+-#include <string_view>
+-
+-namespace core {
+-    // Implemented by each business domain to decode its protobuf messages.
+-    // Returns true if the message id belonged to this domain.
+-    class IMessageDecoder {
+-    public:
+-        virtual ~IMessageDecoder() = default;
+-
+-        virtual bool decode(int baseMsgId, std::string_view payload) = 0;
+-    };
+-}
+diff --git a/Ib.Cpp.Api.Client/include/core/IMessageSender.h b/Ib.Cpp.Api.Client/include/core/IMessageSender.h
+new file mode 100644
+index 0000000..d1b8854
+--- /dev/null
++++ b/Ib.Cpp.Api.Client/include/core/IMessageSender.h
+@@ -0,0 +1,14 @@
++#pragma once
++
++#include <google/protobuf/message_lite.h>
++
++namespace core {
++    // What a domain service needs in order to send requests. Thread-safe in implementations.
++    class IMessageSender {
++    public:
++        virtual ~IMessageSender() = default;
++
++        // Returns false if not connected or the write failed.
++        virtual bool send(int baseMsgId, const google::protobuf::MessageLite &message) = 0;
++    };
++}
+diff --git a/Ib.Cpp.Api.Client/include/core/MessageCodes.h b/Ib.Cpp.Api.Client/include/core/MessageCodes.h
+index b21548d..e5b0a4b 100644
+--- a/Ib.Cpp.Api.Client/include/core/MessageCodes.h
++++ b/Ib.Cpp.Api.Client/include/core/MessageCodes.h
+@@ -31,6 +31,10 @@ namespace core {
+             // Non-fatal connectivity/system messages that may require action.
+             case 1101:  // Connectivity restored - data lost (resubmit subscriptions)
+             case 1300:  // TWS socket port has been reset, connection will be dropped
++            case 2103:  // Market data farm connection is broken
++            case 2105:  // Historical data farm connection is broken
++            case 2110:  // Connectivity between TWS and server is broken, will be restored
++            case 2157:  // Sec-def data farm connection is broken
+                 return MessageSeverity::Warning;
+ 
+             // Unknown codes are reported as errors (fail-safe).
+diff --git a/Ib.Cpp.Api.Client/include/core/MessageDispatcher.h b/Ib.Cpp.Api.Client/include/core/MessageDispatcher.h
+index be0a72f..c5ae953 100644
+--- a/Ib.Cpp.Api.Client/include/core/MessageDispatcher.h
++++ b/Ib.Cpp.Api.Client/include/core/MessageDispatcher.h
+@@ -1,19 +1,36 @@
+ #pragma once
+ 
+-#include <memory>
++#include <functional>
+ #include <string_view>
+-#include <vector>
+-#include "core/IMessageDecoder.h"
++#include <unordered_map>
++#include <utility>
+ 
+ namespace core {
+-    // Routes decoded protobuf messages to the registered domain decoders.
++    enum class DispatchResult {
++        Handled,
++        UnknownId,
++        ParseError
++    };
++
++    // Maps a base message id to a typed handler. Register all handlers before connecting:
++    // the table is read by the reader thread without a lock.
+     class MessageDispatcher {
+     public:
+-        void addDecoder(std::shared_ptr<IMessageDecoder> decoder);
++        template<typename TMessage, typename Func>
++        void on(const int baseMsgId, Func func) {
++            handlers_[baseMsgId] = [func = std::move(func)](const std::string_view payload) {
++                TMessage message;
++                if (!message.ParseFromArray(payload.data(), static_cast<int>(payload.size()))) {
++                    return false;
++                }
++                func(message);
++                return true;
++            };
++        }
+ 
+-        void dispatch(int baseMsgId, std::string_view payload) const;
++        [[nodiscard]] DispatchResult dispatch(int baseMsgId, std::string_view payload) const;
+ 
+     private:
+-        std::vector<std::shared_ptr<IMessageDecoder> > decoders_;
++        std::unordered_map<int, std::function<bool(std::string_view)> > handlers_;
+     };
+ }
+diff --git a/Ib.Cpp.Api.Client/include/core/ObserverList.h b/Ib.Cpp.Api.Client/include/core/ObserverList.h
+new file mode 100644
+index 0000000..93da0ab
+--- /dev/null
++++ b/Ib.Cpp.Api.Client/include/core/ObserverList.h
+@@ -0,0 +1,63 @@
++#pragma once
++
++#include <algorithm>
++#include <exception>
++#include <iostream>
++#include <memory>
++#include <mutex>
++#include <vector>
++
++namespace core {
++    // Thread-safe, typed, copy-on-write observer list. notify() only copies a shared_ptr
++    // under the lock (no allocation, no dynamic_cast) and calls observers outside it, so
++    // callbacks may add or remove observers. A removed observer can still receive the
++    // notification that is already in progress.
++    template<typename TObserver>
++    class ObserverList {
++    public:
++        void add(std::shared_ptr<TObserver> observer) {
++            if (!observer) {
++                return;
++            }
++            std::lock_guard lock(mutex_);
++            if (std::ranges::find(*list_, observer) != list_->end()) {
++                return;
++            }
++            auto next = std::make_shared<List>(*list_);
++            next->push_back(std::move(observer));
++            list_ = std::move(next);
++        }
++
++        void remove(const std::shared_ptr<TObserver> &observer) {
++            std::lock_guard lock(mutex_);
++            auto next = std::make_shared<List>(*list_);
++            std::erase(*next, observer);
++            list_ = std::move(next);
++        }
++
++        // An exception from one observer is logged and does not stop the others.
++        template<typename Func>
++        void notify(Func &&func) const {
++            std::shared_ptr<const List> snapshot;
++            {
++                std::lock_guard lock(mutex_);
++                snapshot = list_;
++            }
++            for (const auto &observer: *snapshot) {
++                try {
++                    func(*observer);
++                } catch (const std::exception &e) {
++                    std::cerr << "[ib_client] observer threw: " << e.what() << std::endl;
++                } catch (...) {
++                    std::cerr << "[ib_client] observer threw an unknown exception" << std::endl;
++                }
++            }
++        }
++
++    private:
++        using List = std::vector<std::shared_ptr<TObserver> >;
++
++        mutable std::mutex mutex_;
++        std::shared_ptr<const List> list_ = std::make_shared<const List>();
++    };
++}
+diff --git a/Ib.Cpp.Api.Client/include/core/ObserverRegistry.h b/Ib.Cpp.Api.Client/include/core/ObserverRegistry.h
+deleted file mode 100644
+index 2859563..0000000
+--- a/Ib.Cpp.Api.Client/include/core/ObserverRegistry.h
++++ /dev/null
+@@ -1,36 +0,0 @@
+-#pragma once
+-
+-#include <mutex>
+-#include <vector>
+-#include "observers/IbObserver.h"
+-
+-namespace core {
+-    // Thread-safe observer container. Callbacks are invoked outside the lock so observers
+-    // can safely register/unregister other observers from within a callback.
+-    class ObserverRegistry {
+-    public:
+-        void add(observers::ObserverPtr observer);
+-
+-        void remove(const observers::ObserverPtr &observer);
+-
+-        void clear();
+-
+-        template<typename TObserver, typename Func>
+-        void notify(Func func) {
+-            std::vector<observers::ObserverPtr> snapshot;
+-            {
+-                std::lock_guard lock(mutex_);
+-                snapshot = observers_;
+-            }
+-            for (const auto &observer: snapshot) {
+-                if (auto typed = dynamic_cast<TObserver *>(observer.get())) {
+-                    func(*typed);
+-                }
+-            }
+-        }
+-
+-    private:
+-        std::mutex mutex_;
+-        std::vector<observers::ObserverPtr> observers_;
+-    };
+-}
+diff --git a/Ib.Cpp.Api.Client/include/core/SocketTransport.h b/Ib.Cpp.Api.Client/include/core/SocketTransport.h
+index b18165b..d8bfe65 100644
+--- a/Ib.Cpp.Api.Client/include/core/SocketTransport.h
++++ b/Ib.Cpp.Api.Client/include/core/SocketTransport.h
+@@ -1,11 +1,15 @@
+ #pragma once
+ 
+-#include <atomic>
++#include <chrono>
+ #include <string>
+ #include <string_view>
+ 
+ namespace core {
+     // POSIX TCP transport with v100+ 4-byte length-prefixed framing.
++    //
++    // Not self-synchronizing. The owner (core::Connection) guarantees that open() and
++    // close() never run while another thread uses the socket. shutdown() is the way to
++    // wake a thread blocked in send/receive; it never releases the descriptor.
+     class SocketTransport {
+     public:
+         SocketTransport() = default;
+@@ -16,19 +20,26 @@ namespace core {
+ 
+         SocketTransport &operator=(const SocketTransport &) = delete;
+ 
+-        bool connect(const std::string &host, int port, std::string &error);
++        bool open(const std::string &host, int port, std::chrono::milliseconds timeout, std::string &error);
+ 
+-        void disconnect();
++        void shutdown() const;
+ 
+-        [[nodiscard]] bool isConnected() const;
++        void close();
+ 
+-        bool sendAll(std::string_view data, std::string &error);
++        [[nodiscard]] bool isOpen() const;
+ 
+-        bool receiveFrame(std::string &body, std::string &error);
++        // Zero means block forever.
++        void setReceiveTimeout(std::chrono::milliseconds timeout) const;
++
++        void setSendTimeout(std::chrono::milliseconds timeout) const;
++
++        bool sendAll(std::string_view data, std::string &error) const;
++
++        bool receiveFrame(std::string &body, std::string &error) const;
+ 
+     private:
+-        bool receiveExact(char *buffer, size_t size, std::string &error);
++        bool receiveExact(char *buffer, size_t size, std::string &error) const;
+ 
+-        std::atomic<int> fd_{-1};
++        int fd_ = -1;
+     };
+ }
+diff --git a/Ib.Cpp.Api.Client/include/observers/ConnectionObserver.h b/Ib.Cpp.Api.Client/include/observers/ConnectionObserver.h
+index 69273c8..2cf790b 100644
+--- a/Ib.Cpp.Api.Client/include/observers/ConnectionObserver.h
++++ b/Ib.Cpp.Api.Client/include/observers/ConnectionObserver.h
+@@ -6,8 +6,6 @@
+ #include "ManagedAccounts.pb.h"
+ #include "NextValidId.pb.h"
+ 
+-#include "observers/IbObserver.h"
+-
+ namespace observers {
+     struct ConnectAck {
+         int serverVersion = 0;
+@@ -15,9 +13,12 @@ namespace observers {
+     };
+ 
+     // Session/connection domain callbacks. All API payloads are protobuf messages.
+-    class ConnectionObserver : public IbObserver {
++    // Callbacks run on the connection's reader thread.
++    class ConnectionObserver {
+     public:
+-        // Sent after the v100+ handshake, before StartApiRequest.
++        virtual ~ConnectionObserver() = default;
++
++        // Result of the v100+ handshake.
+         virtual void onConnectAck(const ConnectAck & /*ack*/) {
+         }
+ 
+@@ -37,6 +38,7 @@ namespace observers {
+         }
+ 
+         // True TWS errors, local client errors and unrecognized codes.
++        // Failures of connect() itself are returned by connect(), not reported here.
+         virtual void onError(const protobuf::ErrorMessage & /*msg*/) {
+         }
+ 
+diff --git a/Ib.Cpp.Api.Client/include/observers/IbObserver.h b/Ib.Cpp.Api.Client/include/observers/IbObserver.h
+deleted file mode 100644
+index 2efcba3..0000000
+--- a/Ib.Cpp.Api.Client/include/observers/IbObserver.h
++++ /dev/null
+@@ -1,14 +0,0 @@
+-#pragma once
+-
+-#include <memory>
+-
+-namespace observers {
+-    // Marker base for all observers. Domain-specific observer interfaces derive from this,
+-    // so a single observer object can implement callbacks for multiple business domains.
+-    class IbObserver {
+-    public:
+-        virtual ~IbObserver() = default;
+-    };
+-
+-    using ObserverPtr = std::shared_ptr<IbObserver>;
+-}
+diff --git a/Ib.Cpp.Api.Client/include/session/SessionMessageDecoder.h b/Ib.Cpp.Api.Client/include/session/SessionMessageDecoder.h
+deleted file mode 100644
+index 048e3f1..0000000
+--- a/Ib.Cpp.Api.Client/include/session/SessionMessageDecoder.h
++++ /dev/null
+@@ -1,17 +0,0 @@
+-#pragma once
+-
+-#include "core/IMessageDecoder.h"
+-#include "core/ObserverRegistry.h"
+-
+-namespace session {
+-    // Decodes protobuf messages belonging to the session/connection domain.
+-    class SessionMessageDecoder : public core::IMessageDecoder {
+-    public:
+-        explicit SessionMessageDecoder(core::ObserverRegistry &observers);
+-
+-        bool decode(int baseMsgId, std::string_view payload) override;
+-
+-    private:
+-        core::ObserverRegistry &observers_;
+-    };
+-}
+diff --git a/Ib.Cpp.Api.Client/include/session/SessionService.h b/Ib.Cpp.Api.Client/include/session/SessionService.h
+index 05d33ce..3ae4dd6 100644
+--- a/Ib.Cpp.Api.Client/include/session/SessionService.h
++++ b/Ib.Cpp.Api.Client/include/session/SessionService.h
+@@ -1,46 +1,55 @@
+ #pragma once
+ 
+ #include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <expected>
++#include <memory>
+ #include <mutex>
+ #include <string>
+-#include <thread>
+ 
+-#include "ConnectionOptions.h"
++#include "ConnectError.h"
++#include "core/IConnectionListener.h"
+ #include "core/MessageDispatcher.h"
+-#include "core/ObserverRegistry.h"
+-#include "core/SocketTransport.h"
++#include "core/ObserverList.h"
++#include "observers/ConnectionObserver.h"
+ 
+ namespace session {
+-    // Session/connection domain service: v100+ handshake, StartApiRequest and the read loop.
+-    class SessionService {
++    // Session/connection domain: connection events, session messages, order ids.
++    class SessionService : public core::IConnectionListener {
+     public:
+-        SessionService(core::ObserverRegistry &observers, core::MessageDispatcher &dispatcher);
++        explicit SessionService(core::MessageDispatcher &dispatcher);
+ 
+-        ~SessionService();
++        void addObserver(std::shared_ptr<observers::ConnectionObserver> observer);
+ 
+-        SessionService(const SessionService &) = delete;
++        void removeObserver(const std::shared_ptr<observers::ConnectionObserver> &observer);
+ 
+-        SessionService &operator=(const SessionService &) = delete;
++        // Reserves and returns the next order id. Valid once connect() has succeeded.
++        [[nodiscard]] int nextOrderId();
+ 
+-        bool connect(const ConnectionOptions &options);
++        // Blocks until the first nextValidId, a close, or the timeout.
++        std::expected<void, ConnectError> waitUntilReady(std::chrono::milliseconds timeout);
+ 
+-        void disconnect();
++        void onOpening() override;
+ 
+-        [[nodiscard]] bool isConnected() const;
++        void onConnectAck(const observers::ConnectAck &ack) override;
+ 
+-    private:
+-        bool sendStartApi(const ConnectionOptions &options);
++        void onLocalError(int code, const std::string &message) override;
++
++        void onClosed() override;
+ 
+-        void notifyError(int code, const std::string &message) const;
++    private:
++        void onNextValidId(const protobuf::NextValidId &msg);
+ 
+-        void readLoop();
++        void onErrorMessage(const protobuf::ErrorMessage &msg);
+ 
+-        core::ObserverRegistry &observers_;
+-        core::MessageDispatcher &dispatcher_;
+-        core::SocketTransport transport_;
++        core::ObserverList<observers::ConnectionObserver> observers_;
++        std::atomic<int> nextOrderId_{0};
+ 
+-        std::mutex mutex_;
+-        std::thread readerThread_;
+-        std::atomic<bool> running_{false};
++        std::mutex mutex_; // guards the fields below
++        std::condition_variable changed_;
++        bool ready_ = false;
++        bool closed_ = false;
++        std::string lastError_;
+     };
+ }
+diff --git a/Ib.Cpp.Api.Client/src/IbClient.cpp b/Ib.Cpp.Api.Client/src/IbClient.cpp
+index 5d7c2ca..5611439 100644
+--- a/Ib.Cpp.Api.Client/src/IbClient.cpp
++++ b/Ib.Cpp.Api.Client/src/IbClient.cpp
+@@ -1,26 +1,28 @@
+ #include "IbClient.h"
+-#include "session/SessionMessageDecoder.h"
+ 
+-IbClient::IbClient() : session_(observers_, dispatcher_) {
+-    dispatcher_.addDecoder(std::make_shared<session::SessionMessageDecoder>(observers_));
++IbClient::IbClient() : session_(dispatcher_), connection_(dispatcher_, session_) {
+ }
+ 
+-bool IbClient::connect(const ConnectionOptions& options) {
+-    return session_.connect(options);
++IbClient::~IbClient() {
++    // Stop the reader thread while every service is still alive.
++    connection_.disconnect();
+ }
+ 
+-void IbClient::disconnect() {
+-    session_.disconnect();
+-}
+-
+-bool IbClient::isConnected() const {
+-    return session_.isConnected();
++std::expected<void, ConnectError> IbClient::connect(const ConnectionOptions &options) {
++    if (auto opened = connection_.connect(options); !opened) {
++        return opened;
++    }
++    auto ready = session_.waitUntilReady(options.readyTimeout);
++    if (!ready) {
++        connection_.disconnect();
++    }
++    return ready;
+ }
+ 
+-void IbClient::addObserver(observers::ObserverPtr observer) {
+-    observers_.add(std::move(observer));
++void IbClient::disconnect() {
++    connection_.disconnect();
+ }
+ 
+-void IbClient::removeObserver(const observers::ObserverPtr& observer) {
+-    observers_.remove(observer);
++bool IbClient::isConnected() const {
++    return connection_.isConnected();
+ }
+diff --git a/Ib.Cpp.Api.Client/src/core/Connection.cpp b/Ib.Cpp.Api.Client/src/core/Connection.cpp
+new file mode 100644
+index 0000000..523e4eb
+--- /dev/null
++++ b/Ib.Cpp.Api.Client/src/core/Connection.cpp
+@@ -0,0 +1,201 @@
++#include "core/Connection.h"
++
++#include <system_error>
++
++#include "StartApiRequest.pb.h"
++#include "core/MessageFramer.h"
++#include "core/Protocol.h"
++
++namespace core {
++    namespace {
++        // Which connection, if any, the current thread is the reader of.
++        thread_local const Connection *tlsReaderOf = nullptr;
++
++        std::unexpected<ConnectError> failure(const int code, std::string message) {
++            return std::unexpected(ConnectError{code, std::move(message)});
++        }
++    }
++
++    Connection::Connection(const MessageDispatcher &dispatcher, IConnectionListener &listener)
++        : dispatcher_(dispatcher), listener_(listener) {
++    }
++
++    Connection::~Connection() {
++        disconnect();
++    }
++
++    std::expected<void, ConnectError> Connection::connect(const ConnectionOptions &options) {
++        if (onReaderThread()) {
++            return failure(kErrConnectFail, "connect() cannot be called from a callback");
++        }
++
++        std::lock_guard lifecycle(lifecycleMutex_);
++        if (state_.load() == State::Connected) {
++            return failure(kErrAlreadyConnected, "Already connected");
++        }
++        stopReaderLocked(); // left over from a connection that was dropped
++        state_.store(State::Connecting);
++
++        const auto fail = [this](const int code, std::string message) {
++            closeSocketLocked();
++            state_.store(State::Disconnected);
++            return failure(code, std::move(message));
++        };
++
++        std::string error;
++        {
++            std::lock_guard sendLock(sendMutex_);
++            if (!transport_.open(options.host, options.port, options.connectTimeout, error)) {
++                state_.store(State::Disconnected);
++                return failure(kErrConnectFail, error);
++            }
++            transport_.setSendTimeout(options.sendTimeout);
++        }
++        transport_.setReceiveTimeout(options.handshakeTimeout);
++
++        if (!transport_.sendAll(MessageFramer::buildHandshake(options.connectOptions), error)) {
++            return fail(kErrSocketException, error);
++        }
++
++        std::string body;
++        if (!transport_.receiveFrame(body, error)) {
++            return fail(kErrSocketException, "Handshake failed: " + error);
++        }
++
++        observers::ConnectAck ack;
++        if (!MessageFramer::parseConnectAck(body, ack)) {
++            return fail(kErrBadMessage, "Malformed connect ack");
++        }
++        if (ack.serverVersion < kMinProtobufServerVer || ack.serverVersion > kMaxClientVer) {
++            return fail(kErrUnsupportedVersion,
++                        "Unsupported TWS/Gateway server version " + std::to_string(ack.serverVersion) +
++                        " (supported: " + std::to_string(kMinProtobufServerVer) + ".." +
++                        std::to_string(kMaxClientVer) + ")");
++        }
++
++        // After the handshake an idle socket is normal.
++        transport_.setReceiveTimeout(std::chrono::milliseconds::zero());
++
++        listener_.onOpening();
++
++        protobuf::StartApiRequest request;
++        if (options.clientId >= 0) {
++            request.set_clientid(options.clientId);
++        }
++        if (!options.optionalCapabilities.empty()) {
++            request.set_optionalcapabilities(options.optionalCapabilities);
++        }
++        {
++            // Held across both steps so no other thread can send ahead of StartApi.
++            std::lock_guard sendLock(sendMutex_);
++            if (transport_.sendAll(MessageFramer::buildProtobufRequest(kOutStartApi, request.SerializeAsString()),
++                                   error)) {
++                state_.store(State::Connected);
++            }
++        }
++        if (state_.load() != State::Connected) {
++            return fail(kErrSocketException, "Failed to send StartApiRequest: " + error);
++        }
++
++        try {
++            reader_ = std::thread(&Connection::readLoop, this, std::move(ack));
++        } catch (const std::system_error &e) {
++            return fail(kErrConnectFail, std::string("Could not start reader thread: ") + e.what());
++        }
++        return {};
++    }
++
++    void Connection::disconnect() {
++        if (onReaderThread()) {
++            // Cannot join ourselves. The socket stays valid until another thread joins us.
++            state_.store(State::Closing);
++            transport_.shutdown();
++            return;
++        }
++        std::lock_guard lifecycle(lifecycleMutex_);
++        stopReaderLocked();
++    }
++
++    bool Connection::isConnected() const {
++        return state_.load() == State::Connected;
++    }
++
++    bool Connection::onReaderThread() const {
++        return tlsReaderOf == this;
++    }
++
++    bool Connection::send(const int baseMsgId, const google::protobuf::MessageLite &message) {
++        std::string payload;
++        if (!message.SerializeToString(&payload) || payload.size() + kRawIntLen > kMaxMsgLen) {
++            return false;
++        }
++        const std::string frame = MessageFramer::buildProtobufRequest(baseMsgId, payload);
++
++        std::lock_guard sendLock(sendMutex_);
++        if (state_.load() != State::Connected) {
++            return false;
++        }
++        std::string error;
++        if (!transport_.sendAll(frame, error)) {
++            // A partial frame may be on the wire, so the stream is unusable.
++            // The reader thread sees the shutdown and reports the close.
++            transport_.shutdown();
++            return false;
++        }
++        return true;
++    }
++
++    void Connection::stopReaderLocked() {
++        if (reader_.joinable()) {
++            state_.store(State::Closing);
++            transport_.shutdown(); // wakes recv and any blocked send
++            reader_.join();
++        }
++        closeSocketLocked();
++        state_.store(State::Disconnected);
++    }
++
++    void Connection::closeSocketLocked() {
++        std::lock_guard sendLock(sendMutex_);
++        transport_.close();
++    }
++
++    void Connection::readLoop(const observers::ConnectAck ack) {
++        tlsReaderOf = this;
++        listener_.onConnectAck(ack);
++
++        std::string body; // reused, so steady-state reads do not allocate
++        std::string error;
++        while (state_.load() == State::Connected) {
++            if (!transport_.receiveFrame(body, error)) {
++                break;
++            }
++
++            int msgId = 0;
++            if (!MessageFramer::readMsgId(body, msgId)) {
++                listener_.onLocalError(kErrBadMessage, "Missing message id");
++                continue;
++            }
++            if (!isProtobufMsgId(msgId)) {
++                continue; // protobuf-only client: ignore legacy string messages
++            }
++
++            const int baseMsgId = fromProtobufMsgId(msgId);
++            const std::string_view payload(body.data() + kRawIntLen, body.size() - kRawIntLen);
++            if (dispatcher_.dispatch(baseMsgId, payload) == DispatchResult::ParseError) {
++                listener_.onLocalError(kErrBadMessage,
++                                       "Could not parse message id " + std::to_string(baseMsgId));
++            }
++            // UnknownId is ignored: the domain is not implemented yet.
++        }
++
++        // If the state is still Connected, nobody asked for this close.
++        auto expected = State::Connected;
++        if (state_.compare_exchange_strong(expected, State::Disconnected)) {
++            transport_.shutdown();
++            listener_.onLocalError(kErrSocketException, error.empty() ? "Connection closed" : error);
++        }
++        listener_.onClosed();
++        tlsReaderOf = nullptr;
++    }
++}
+diff --git a/Ib.Cpp.Api.Client/src/core/MessageDispatcher.cpp b/Ib.Cpp.Api.Client/src/core/MessageDispatcher.cpp
+index 20d6758..e97a0b6 100644
+--- a/Ib.Cpp.Api.Client/src/core/MessageDispatcher.cpp
++++ b/Ib.Cpp.Api.Client/src/core/MessageDispatcher.cpp
+@@ -1,17 +1,11 @@
+ #include "core/MessageDispatcher.h"
+ 
+ namespace core {
+-    void MessageDispatcher::addDecoder(std::shared_ptr<IMessageDecoder> decoder) {
+-        if (decoder) {
+-            decoders_.push_back(std::move(decoder));
+-        }
+-    }
+-
+-    void MessageDispatcher::dispatch(const int baseMsgId, const std::string_view payload) const {
+-        for (const auto &decoder: decoders_) {
+-            if (decoder->decode(baseMsgId, payload)) {
+-                return;
+-            }
++    DispatchResult MessageDispatcher::dispatch(const int baseMsgId, const std::string_view payload) const {
++        const auto it = handlers_.find(baseMsgId);
++        if (it == handlers_.end()) {
++            return DispatchResult::UnknownId;
+         }
++        return it->second(payload) ? DispatchResult::Handled : DispatchResult::ParseError;
+     }
+ }
+diff --git a/Ib.Cpp.Api.Client/src/core/ObserverRegistry.cpp b/Ib.Cpp.Api.Client/src/core/ObserverRegistry.cpp
+deleted file mode 100644
+index bf63ca2..0000000
+--- a/Ib.Cpp.Api.Client/src/core/ObserverRegistry.cpp
++++ /dev/null
+@@ -1,24 +0,0 @@
+-#include "core/ObserverRegistry.h"
+-#include <algorithm>
+-
+-namespace core {
+-    void ObserverRegistry::add(observers::ObserverPtr observer) {
+-        if (!observer) {
+-            return;
+-        }
+-        std::lock_guard lock(mutex_);
+-        if (std::ranges::find(observers_, observer) == observers_.end()) {
+-            observers_.push_back(std::move(observer));
+-        }
+-    }
+-
+-    void ObserverRegistry::remove(const observers::ObserverPtr &observer) {
+-        std::lock_guard lock(mutex_);
+-        std::erase(observers_, observer);
+-    }
+-
+-    void ObserverRegistry::clear() {
+-        std::lock_guard lock(mutex_);
+-        observers_.clear();
+-    }
+-}
+diff --git a/Ib.Cpp.Api.Client/src/core/SocketTransport.cpp b/Ib.Cpp.Api.Client/src/core/SocketTransport.cpp
+index f3d7df3..5e1d58f 100644
+--- a/Ib.Cpp.Api.Client/src/core/SocketTransport.cpp
++++ b/Ib.Cpp.Api.Client/src/core/SocketTransport.cpp
+@@ -1,29 +1,73 @@
+ #include "core/SocketTransport.h"
+ 
+-#include <arpa/inet.h>
+ #include <cerrno>
+ #include <cstring>
++#include <fcntl.h>
+ #include <netdb.h>
++#include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <poll.h>
+ #include <sys/socket.h>
++#include <sys/time.h>
+ #include <unistd.h>
+ #include "core/MessageFramer.h"
+ #include "core/Protocol.h"
+ 
+ namespace core {
+-    static void closeFd(std::atomic<int> &fd) {
+-        if (const int old = fd.exchange(-1); old >= 0) {
+-            shutdown(old, SHUT_RDWR);
+-            close(old);
++    namespace {
++        // Non-blocking connect bounded by a timeout; leaves the socket in blocking mode.
++        bool connectWithTimeout(const int fd, const addrinfo &address, const std::chrono::milliseconds timeout) {
++            const int flags = fcntl(fd, F_GETFL, 0);
++            if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
++                return false;
++            }
++
++            if (::connect(fd, address.ai_addr, address.ai_addrlen) != 0) {
++                if (errno != EINPROGRESS) {
++                    return false;
++                }
++                pollfd descriptor{fd, POLLOUT, 0};
++                int rc;
++                do {
++                    rc = poll(&descriptor, 1, static_cast<int>(timeout.count()));
++                } while (rc < 0 && errno == EINTR);
++                if (rc == 0) {
++                    errno = ETIMEDOUT;
++                    return false;
++                }
++                if (rc < 0) {
++                    return false;
++                }
++
++                int socketError = 0;
++                socklen_t length = sizeof(socketError);
++                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &length) != 0) {
++                    return false;
++                }
++                if (socketError != 0) {
++                    errno = socketError;
++                    return false;
++                }
++            }
++            return fcntl(fd, F_SETFL, flags) == 0;
++        }
++
++        void setTimeoutOption(const int fd, const int option, const std::chrono::milliseconds timeout) {
++            timeval value{};
++            value.tv_sec = static_cast<time_t>(timeout.count() / 1000);
++            value.tv_usec = static_cast<suseconds_t>((timeout.count() % 1000) * 1000);
++            setsockopt(fd, SOL_SOCKET, option, &value, sizeof(value));
+         }
+     }
+ 
+     SocketTransport::~SocketTransport() {
+-        disconnect();
++        close();
+     }
+ 
+-    bool SocketTransport::connect(const std::string &host, const int port, std::string &error) {
+-        if (isConnected()) {
+-            error = "Already connected";
++    bool SocketTransport::open(const std::string &host, const int port, const std::chrono::milliseconds timeout,
++                               std::string &error) {
++        if (isOpen()) {
++            error = "Socket is already open";
+             return false;
+         }
+ 
+@@ -38,91 +82,104 @@ namespace core {
+         }
+ 
+         int socketFd = -1;
++        int lastError = 0;
+         for (const auto *entry = result; entry != nullptr; entry = entry->ai_next) {
+             socketFd = socket(entry->ai_family, entry->ai_socktype, entry->ai_protocol);
+             if (socketFd < 0) {
++                lastError = errno;
+                 continue;
+             }
+-            if (::connect(socketFd, entry->ai_addr, entry->ai_addrlen) == 0) {
++            if (connectWithTimeout(socketFd, *entry, timeout)) {
+                 break;
+             }
+-            close(socketFd);
++            lastError = errno;
++            ::close(socketFd);
+             socketFd = -1;
+         }
+         freeaddrinfo(result);
+ 
+         if (socketFd < 0) {
+             error = std::string("Could not connect to ") + host + ":" + std::to_string(port) + " (" +
+-                    std::strerror(errno) + ")";
++                    std::strerror(lastError) + ")";
+             return false;
+         }
+ 
+-        fd_.store(socketFd);
++        // Order messages are small: send them immediately instead of waiting (Nagle).
++        const int enabled = 1;
++        setsockopt(socketFd, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));
++        setsockopt(socketFd, SOL_SOCKET, SO_KEEPALIVE, &enabled, sizeof(enabled));
++
++        fd_ = socketFd;
+         return true;
+     }
+ 
+-    void SocketTransport::disconnect() {
+-        closeFd(fd_);
++    void SocketTransport::shutdown() const {
++        if (fd_ >= 0) {
++            ::shutdown(fd_, SHUT_RDWR);
++        }
+     }
+ 
+-    bool SocketTransport::isConnected() const {
+-        return fd_.load() >= 0;
++    void SocketTransport::close() {
++        if (fd_ >= 0) {
++            ::close(fd_);
++            fd_ = -1;
++        }
+     }
+ 
+-    bool SocketTransport::sendAll(const std::string_view data, std::string &error) {
+-        const int socketFd = fd_.load();
+-        if (socketFd < 0) {
+-            error = "Socket is not connected";
+-            return false;
+-        }
++    bool SocketTransport::isOpen() const {
++        return fd_ >= 0;
++    }
++
++    void SocketTransport::setReceiveTimeout(const std::chrono::milliseconds timeout) const {
++        setTimeoutOption(fd_, SO_RCVTIMEO, timeout);
++    }
+ 
++    void SocketTransport::setSendTimeout(const std::chrono::milliseconds timeout) const {
++        setTimeoutOption(fd_, SO_SNDTIMEO, timeout);
++    }
++
++    bool SocketTransport::sendAll(const std::string_view data, std::string &error) const {
+         size_t sent = 0;
+         while (sent < data.size()) {
+             ssize_t n;
+             do {
+-                n = send(socketFd, data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
++                n = send(fd_, data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
+             } while (n < 0 && errno == EINTR);
+ 
+             if (n > 0) {
+                 sent += static_cast<size_t>(n);
+             } else {
+                 error = std::string("Send failed: ") + (n == 0 ? "connection closed" : std::strerror(errno));
+-                disconnect();
+                 return false;
+             }
+         }
+         return true;
+     }
+ 
+-    bool SocketTransport::receiveExact(char *buffer, const size_t size, std::string &error) {
++    bool SocketTransport::receiveExact(char *buffer, const size_t size, std::string &error) const {
+         size_t received = 0;
+         while (received < size) {
+-            const int socketFd = fd_.load();
+-            if (socketFd < 0) {
+-                error = "Connection closed";
+-                return false;
+-            }
+             ssize_t n;
+             do {
+-                n = recv(socketFd, buffer + received, size - received, 0);
++                n = recv(fd_, buffer + received, size - received, 0);
+             } while (n < 0 && errno == EINTR);
+ 
+             if (n > 0) {
+                 received += static_cast<size_t>(n);
+             } else if (n == 0) {
+                 error = "Connection closed by peer";
+-                disconnect();
+                 return false;
+             } else {
+-                error = std::string("Receive failed: ") + std::strerror(errno);
+-                disconnect();
++                error = errno == EAGAIN || errno == EWOULDBLOCK
++                            ? std::string("Receive timed out")
++                            : std::string("Receive failed: ") + std::strerror(errno);
+                 return false;
+             }
+         }
+         return true;
+     }
+ 
+-    bool SocketTransport::receiveFrame(std::string &body, std::string &error) {
++    bool SocketTransport::receiveFrame(std::string &body, std::string &error) const {
+         char header[kHeaderLen];
+         if (!receiveExact(header, sizeof(header), error)) {
+             return false;
+@@ -131,14 +188,10 @@ namespace core {
+         int length = 0;
+         if (!MessageFramer::readLength(std::string_view(header, sizeof(header)), length)) {
+             error = "Invalid message length";
+-            disconnect();
+             return false;
+         }
+ 
+         body.resize(static_cast<size_t>(length));
+-        if (!receiveExact(body.data(), body.size(), error)) {
+-            return false;
+-        }
+-        return true;
++        return receiveExact(body.data(), body.size(), error);
+     }
+ }
+diff --git a/Ib.Cpp.Api.Client/src/session/SessionMessageDecoder.cpp b/Ib.Cpp.Api.Client/src/session/SessionMessageDecoder.cpp
+deleted file mode 100644
+index 46e8e2a..0000000
+--- a/Ib.Cpp.Api.Client/src/session/SessionMessageDecoder.cpp
++++ /dev/null
+@@ -1,59 +0,0 @@
+-#include "session/SessionMessageDecoder.h"
+-#include "ErrorMessage.pb.h"
+-#include "ManagedAccounts.pb.h"
+-#include "NextValidId.pb.h"
+-#include "core/MessageCodes.h"
+-#include "core/Protocol.h"
+-#include "observers/ConnectionObserver.h"
+-
+-namespace session {
+-    SessionMessageDecoder::SessionMessageDecoder(core::ObserverRegistry &observers)
+-        : observers_(observers) {
+-    }
+-
+-    bool SessionMessageDecoder::decode(const int baseMsgId, const std::string_view payload) {
+-        switch (baseMsgId) {
+-            case core::kInNextValidId: {
+-                protobuf::NextValidId msg;
+-                if (!msg.ParseFromArray(payload.data(), static_cast<int>(payload.size()))) {
+-                    return true;
+-                }
+-                observers_.notify<observers::ConnectionObserver>(
+-                    [&](observers::ConnectionObserver &observer) { observer.onNextValidId(msg); });
+-                return true;
+-            }
+-            case core::kInManagedAccounts: {
+-                protobuf::ManagedAccounts msg;
+-                if (!msg.ParseFromArray(payload.data(), static_cast<int>(payload.size()))) {
+-                    return true;
+-                }
+-                observers_.notify<observers::ConnectionObserver>(
+-                    [&](observers::ConnectionObserver &observer) { observer.onManagedAccounts(msg); });
+-                return true;
+-            }
+-            case core::kInErrorMsg: {
+-                protobuf::ErrorMessage msg;
+-                if (!msg.ParseFromArray(payload.data(), static_cast<int>(payload.size()))) {
+-                    return true;
+-                }
+-                switch (core::classifyMessage(msg)) {
+-                    case core::MessageSeverity::Notification:
+-                        observers_.notify<observers::ConnectionObserver>(
+-                            [&](observers::ConnectionObserver &observer) { observer.onNotification(msg); });
+-                        break;
+-                    case core::MessageSeverity::Warning:
+-                        observers_.notify<observers::ConnectionObserver>(
+-                            [&](observers::ConnectionObserver &observer) { observer.onWarning(msg); });
+-                        break;
+-                    case core::MessageSeverity::Error:
+-                        observers_.notify<observers::ConnectionObserver>(
+-                            [&](observers::ConnectionObserver &observer) { observer.onError(msg); });
+-                        break;
+-                }
+-                return true;
+-            }
+-            default:
+-                return false;
+-        }
+-    }
+-}
+diff --git a/Ib.Cpp.Api.Client/src/session/SessionService.cpp b/Ib.Cpp.Api.Client/src/session/SessionService.cpp
+index dfd5230..5199bdd 100644
+--- a/Ib.Cpp.Api.Client/src/session/SessionService.cpp
++++ b/Ib.Cpp.Api.Client/src/session/SessionService.cpp
+@@ -1,167 +1,116 @@
+ #include "session/SessionService.h"
+ 
+-#include <chrono>
+-
+-#include "ErrorMessage.pb.h"
+-#include "StartApiRequest.pb.h"
+-
+-#include "core/MessageFramer.h"
++#include "core/MessageCodes.h"
+ #include "core/Protocol.h"
+-#include "observers/ConnectionObserver.h"
+ 
+ namespace session {
+-    static long long nowMillis() {
+-        return std::chrono::duration_cast<std::chrono::milliseconds>(
+-                    std::chrono::system_clock::now().time_since_epoch())
+-                .count();
++    namespace {
++        long long nowMillis() {
++            return std::chrono::duration_cast<std::chrono::milliseconds>(
++                        std::chrono::system_clock::now().time_since_epoch())
++                    .count();
++        }
+     }
+ 
+-    SessionService::SessionService(core::ObserverRegistry &observers, core::MessageDispatcher &dispatcher)
+-        : observers_(observers), dispatcher_(dispatcher) {
++    SessionService::SessionService(core::MessageDispatcher &dispatcher) {
++        dispatcher.on<protobuf::NextValidId>(core::kInNextValidId, [this](const protobuf::NextValidId &msg) {
++            onNextValidId(msg);
++        });
++        dispatcher.on<protobuf::ManagedAccounts>(
++            core::kInManagedAccounts, [this](const protobuf::ManagedAccounts &msg) {
++                observers_.notify([&](observers::ConnectionObserver &o) { o.onManagedAccounts(msg); });
++            });
++        dispatcher.on<protobuf::ErrorMessage>(core::kInErrorMsg, [this](const protobuf::ErrorMessage &msg) {
++            onErrorMessage(msg);
++        });
+     }
+ 
+-    SessionService::~SessionService() {
+-        disconnect();
++    void SessionService::addObserver(std::shared_ptr<observers::ConnectionObserver> observer) {
++        observers_.add(std::move(observer));
+     }
+ 
+-    bool SessionService::connect(const ConnectionOptions &options) {
+-        std::lock_guard lock(mutex_);
+-        if (transport_.isConnected() || running_.load()) {
+-            notifyError(core::kErrAlreadyConnected, "Already connected");
+-            return false;
+-        }
+-
+-        std::string error;
+-        if (!transport_.connect(options.host, options.port, error)) {
+-            notifyError(core::kErrConnectFail, error);
+-            return false;
+-        }
+-
+-        const std::string handshake = core::MessageFramer::buildHandshake(options.connectOptions);
+-        if (!transport_.sendAll(handshake, error)) {
+-            notifyError(core::kErrSocketException, error);
+-            transport_.disconnect();
+-            return false;
+-        }
+-
+-        std::string body;
+-        if (!transport_.receiveFrame(body, error)) {
+-            notifyError(core::kErrSocketException, error);
+-            transport_.disconnect();
+-            return false;
+-        }
+-
+-        observers::ConnectAck ack;
+-        if (!core::MessageFramer::parseConnectAck(body, ack)) {
+-            notifyError(core::kErrBadMessage, "Malformed connect ack");
+-            transport_.disconnect();
+-            return false;
+-        }
++    void SessionService::removeObserver(const std::shared_ptr<observers::ConnectionObserver> &observer) {
++        observers_.remove(observer);
++    }
+ 
+-        observers_.notify<observers::ConnectionObserver>(
+-            [&](observers::ConnectionObserver &observer) { observer.onConnectAck(ack); });
++    int SessionService::nextOrderId() {
++        return nextOrderId_.fetch_add(1);
++    }
+ 
+-        if (ack.serverVersion < core::kMinClientVer || ack.serverVersion > core::kMaxClientVer ||
+-            ack.serverVersion < core::kMinProtobufServerVer) {
+-            notifyError(core::kErrUnsupportedVersion,
+-                        "TWS/Gateway server version " + std::to_string(ack.serverVersion) +
+-                        " does not support protobuf messages (requires >= " +
+-                        std::to_string(core::kMinProtobufServerVer) + ")");
+-            transport_.disconnect();
+-            return false;
++    std::expected<void, ConnectError> SessionService::waitUntilReady(const std::chrono::milliseconds timeout) {
++        std::unique_lock lock(mutex_);
++        changed_.wait_for(lock, timeout, [this] { return ready_ || closed_; });
++        if (ready_ && !closed_) {
++            return {};
+         }
+-
+-        if (!sendStartApi(options)) {
+-            notifyError(core::kErrSocketException, "Failed to send StartApiRequest");
+-            transport_.disconnect();
+-            return false;
++        std::string message = closed_ ? "Connection closed before nextValidId" : "Timed out waiting for nextValidId";
++        if (!lastError_.empty()) {
++            message += " (last error: " + lastError_ + ")";
+         }
+-
+-        running_.store(true);
+-        readerThread_ = std::thread(&SessionService::readLoop, this);
+-        return true;
++        return std::unexpected(ConnectError{core::kErrConnectFail, std::move(message)});
+     }
+ 
+-    void SessionService::disconnect() {
++    void SessionService::onOpening() {
+         std::lock_guard lock(mutex_);
+-        const bool wasConnected = transport_.isConnected() || running_.load();
+-        running_.store(false);
+-        transport_.disconnect();
+-
+-        if (readerThread_.joinable() && readerThread_.get_id() != std::this_thread::get_id()) {
+-            readerThread_.join();
+-        }
+-
+-        if (wasConnected) {
+-            observers_.notify<observers::ConnectionObserver>(
+-                [](observers::ConnectionObserver &observer) { observer.onConnectionClosed(); });
+-        }
++        ready_ = false;
++        closed_ = false;
++        lastError_.clear();
++        // nextOrderId_ is deliberately kept: ids must not be reused after a reconnect.
+     }
+ 
+-    bool SessionService::isConnected() const {
+-        return transport_.isConnected() && running_.load();
++    void SessionService::onConnectAck(const observers::ConnectAck &ack) {
++        observers_.notify([&](observers::ConnectionObserver &o) { o.onConnectAck(ack); });
+     }
+ 
+-    bool SessionService::sendStartApi(const ConnectionOptions &options) {
+-        protobuf::StartApiRequest request;
+-        if (options.clientId >= 0) {
+-            request.set_clientid(options.clientId);
+-        }
+-        if (!options.optionalCapabilities.empty()) {
+-            request.set_optionalcapabilities(options.optionalCapabilities);
++    void SessionService::onNextValidId(const protobuf::NextValidId &msg) {
++        // Never move backwards: ids already handed out must not be reused.
++        int current = nextOrderId_.load();
++        while (current < msg.orderid() && !nextOrderId_.compare_exchange_weak(current, msg.orderid())) {
+         }
+ 
+-        std::string serialized;
+-        if (!request.SerializeToString(&serialized)) {
+-            return false;
++        observers_.notify([&](observers::ConnectionObserver &o) { o.onNextValidId(msg); });
++
++        {
++            std::lock_guard lock(mutex_);
++            ready_ = true;
+         }
++        changed_.notify_all();
++    }
+ 
+-        const std::string frame = core::MessageFramer::buildProtobufRequest(core::kOutStartApi, serialized);
+-        std::string error;
+-        return transport_.sendAll(frame, error);
++    void SessionService::onErrorMessage(const protobuf::ErrorMessage &msg) {
++        switch (core::classifyMessage(msg)) {
++            case core::MessageSeverity::Notification:
++                observers_.notify([&](observers::ConnectionObserver &o) { o.onNotification(msg); });
++                break;
++            case core::MessageSeverity::Warning:
++                observers_.notify([&](observers::ConnectionObserver &o) { o.onWarning(msg); });
++                break;
++            case core::MessageSeverity::Error: {
++                {
++                    std::lock_guard lock(mutex_);
++                    lastError_ = std::to_string(msg.errorcode()) + " " + msg.errormsg();
++                }
++                observers_.notify([&](observers::ConnectionObserver &o) { o.onError(msg); });
++                break;
++            }
++        }
+     }
+ 
+-    void SessionService::notifyError(const int code, const std::string &message) const {
++    void SessionService::onLocalError(const int code, const std::string &message) {
+         protobuf::ErrorMessage msg;
+         msg.set_id(core::kNoValidId);
+         msg.set_errortime(nowMillis());
+         msg.set_errorcode(code);
+         msg.set_errormsg(message);
+-        observers_.notify<observers::ConnectionObserver>(
+-            [&](observers::ConnectionObserver &observer) { observer.onError(msg); });
++        onErrorMessage(msg);
+     }
+ 
+-    void SessionService::readLoop() {
+-        std::string error;
+-        while (running_.load()) {
+-            std::string body;
+-            if (!transport_.receiveFrame(body, error)) {
+-                break;
+-            }
+-
+-            int msgId = 0;
+-            if (!core::MessageFramer::readMsgId(body, msgId)) {
+-                notifyError(core::kErrBadMessage, "Missing message id");
+-                continue;
+-            }
+-
+-            if (!core::isProtobufMsgId(msgId)) {
+-                // Protobuf-only client: ignore legacy string-format messages.
+-                continue;
+-            }
+-
+-            const std::string_view payload(body.data() + core::kRawIntLen, body.size() - core::kRawIntLen);
+-            dispatcher_.dispatch(core::fromProtobufMsgId(msgId), payload);
+-        }
+-
+-        if (error.empty()) {
+-            error = "Connection closed";
+-        }
+-        if (running_.exchange(false)) {
+-            transport_.disconnect();
+-            notifyError(core::kErrSocketException, error);
+-            observers_.notify<observers::ConnectionObserver>(
+-                [](observers::ConnectionObserver &observer) { observer.onConnectionClosed(); });
++    void SessionService::onClosed() {
++        {
++            std::lock_guard lock(mutex_);
++            closed_ = true;
+         }
++        changed_.notify_all();
++        observers_.notify([](observers::ConnectionObserver &o) { o.onConnectionClosed(); });
+     }
+ }
+diff --git a/Ib.Cpp.Api.Client/tests/ConnectionTest.cpp b/Ib.Cpp.Api.Client/tests/ConnectionTest.cpp
+new file mode 100644
+index 0000000..9fb73d5
+--- /dev/null
++++ b/Ib.Cpp.Api.Client/tests/ConnectionTest.cpp
+@@ -0,0 +1,288 @@
++// Lifecycle and threading tests against an in-process fake TWS. No network or account needed.
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
++#include <atomic>
++#include <chrono>
++#include <cstdlib>
++#include <functional>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include "IbClient.h"
++#include "StartApiRequest.pb.h"
++#include "core/MessageFramer.h"
++#include "core/Protocol.h"
++
++using namespace std::chrono_literals;
++
++#define CHECK(condition) \
++    do { if (!(condition)) { std::cerr << "FAILED line " << __LINE__ << ": " #condition "\n"; std::exit(1); } } while (false)
++
++namespace {
++    bool readExact(const int fd, char *buffer, size_t size) {
++        while (size > 0) {
++            const ssize_t n = recv(fd, buffer, size, 0);
++            if (n <= 0) return false;
++            buffer += n;
++            size -= static_cast<size_t>(n);
++        }
++        return true;
++    }
++
++    bool readFrame(const int fd, std::string &body) {
++        char header[4];
++        if (!readExact(fd, header, 4)) return false;
++        body.resize(core::MessageFramer::readBigEndian32(header));
++        return readExact(fd, body.data(), body.size());
++    }
++
++    void writeFrame(const int fd, const std::string &body) {
++        std::string frame;
++        core::MessageFramer::writeBigEndian32(frame, static_cast<uint32_t>(body.size()));
++        frame += body;
++        send(fd, frame.data(), frame.size(), MSG_NOSIGNAL);
++    }
++
++    void writeMessage(const int fd, const int baseMsgId, const google::protobuf::MessageLite &message) {
++        const std::string frame =
++                core::MessageFramer::buildProtobufRequest(baseMsgId, message.SerializeAsString());
++        send(fd, frame.data(), frame.size(), MSG_NOSIGNAL);
++    }
++
++    // Serves one client at a time. `script` runs after the ack and StartApi.
++    class FakeTws {
++    public:
++        using Script = std::function<void(int fd)>;
++
++        explicit FakeTws(Script script, const int serverVersion = core::kMaxClientVer, const bool sendAck = true)
++            : script_(std::move(script)) {
++            listener_ = socket(AF_INET, SOCK_STREAM, 0);
++            sockaddr_in address{};
++            address.sin_family = AF_INET;
++            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++            CHECK(bind(listener_, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
++            CHECK(listen(listener_, 4) == 0);
++            socklen_t length = sizeof(address);
++            getsockname(listener_, reinterpret_cast<sockaddr *>(&address), &length);
++            port_ = ntohs(address.sin_port);
++
++            thread_ = std::thread([this, serverVersion, sendAck] {
++                while (true) {
++                    const int fd = accept(listener_, nullptr, nullptr);
++                    if (fd < 0) return;
++                    serve(fd, serverVersion, sendAck);
++                    close(fd);
++                }
++            });
++        }
++
++        ~FakeTws() {
++            shutdown(listener_, SHUT_RDWR);
++            thread_.join();
++            close(listener_);
++        }
++
++        [[nodiscard]] ConnectionOptions options() const {
++            ConnectionOptions options;
++            options.port = port_;
++            options.handshakeTimeout = 500ms;
++            options.readyTimeout = 2000ms;
++            return options;
++        }
++
++    private:
++        void serve(const int fd, const int serverVersion, const bool sendAck) const {
++            char prefix[4];
++            std::string body;
++            if (!readExact(fd, prefix, 4) || !readFrame(fd, body)) return; // "API\0" + versions
++            if (sendAck) {
++                std::string ack = std::to_string(serverVersion);
++                ack += '\0';
++                ack += "20261226 14:00:00 CET";
++                ack += '\0';
++                writeFrame(fd, ack);
++                if (!readFrame(fd, body)) return; // StartApi
++                script_(fd);
++            }
++            while (readFrame(fd, body)) {
++            }
++        }
++
++        Script script_;
++        int listener_ = -1;
++        int port_ = 0;
++        std::thread thread_;
++    };
++
++    void sendNextValidId(const int fd, const int orderId = 100) {
++        protobuf::NextValidId msg;
++        msg.set_orderid(orderId);
++        writeMessage(fd, core::kInNextValidId, msg);
++    }
++
++    struct Recorder : observers::ConnectionObserver {
++        std::atomic<int> closed{0};
++        std::atomic<int> errors{0};
++        std::function<void()> onAccounts;
++
++        void onError(const protobuf::ErrorMessage &) override { ++errors; }
++        void onConnectionClosed() override { ++closed; }
++        void onManagedAccounts(const protobuf::ManagedAccounts &) override { if (onAccounts) onAccounts(); }
++    };
++
++    bool eventually(const std::function<bool()> &condition) {
++        for (int i = 0; i < 300; ++i) {
++            if (condition()) return true;
++            std::this_thread::sleep_for(10ms);
++        }
++        return false;
++    }
++
++    void connectsAndReconnects() {
++        FakeTws server([](const int fd) { sendNextValidId(fd); });
++        IbClient client;
++        const auto recorder = std::make_shared<Recorder>();
++        client.session().addObserver(recorder);
++        for (int i = 0; i < 20; ++i) {
++            CHECK(client.connect(server.options()));
++            CHECK(client.isConnected());
++            // The fake server always says 100; ids must still never repeat.
++            CHECK(client.session().nextOrderId() == 100 + 2 * i);
++            CHECK(client.session().nextOrderId() == 101 + 2 * i);
++            client.disconnect();
++            CHECK(!client.isConnected());
++        }
++        CHECK(recorder->closed == 20);
++        CHECK(recorder->errors == 0);
++    }
++
++    void reconnectsAfterPeerDrop() {
++        std::atomic<int> sessions{0};
++        FakeTws server([&](const int fd) {
++            sendNextValidId(fd);
++            if (++sessions == 1) {
++                std::this_thread::sleep_for(100ms);
++                shutdown(fd, SHUT_RDWR);
++            }
++        });
++        IbClient client;
++        const auto recorder = std::make_shared<Recorder>();
++        client.session().addObserver(recorder);
++        CHECK(client.connect(server.options()));
++        CHECK(eventually([&] { return recorder->closed == 1; }));
++        CHECK(!client.isConnected());
++        CHECK(recorder->errors == 1);
++        CHECK(client.connect(server.options()));
++        CHECK(client.isConnected());
++    }
++
++    void callbackMayDisconnectButNotConnect() {
++        std::atomic<bool> go{false};
++        FakeTws server([&](const int fd) {
++            sendNextValidId(fd);
++            eventually([&] { return go.load(); });
++            protobuf::ManagedAccounts accounts;
++            accounts.set_accountslist("DU1");
++            writeMessage(fd, core::kInManagedAccounts, accounts);
++        });
++        IbClient client;
++        const auto recorder = std::make_shared<Recorder>();
++        std::atomic<bool> rejected{false};
++        recorder->onAccounts = [&] {
++            rejected = !client.connect(server.options()).has_value();
++            client.disconnect();
++        };
++        client.session().addObserver(recorder);
++        CHECK(client.connect(server.options()));
++        go = true;
++        CHECK(eventually([&] { return recorder->closed == 1; }));
++        CHECK(rejected);
++        CHECK(!client.isConnected());
++        CHECK(recorder->errors == 0);
++        client.disconnect();
++        CHECK(recorder->closed == 1);
++    }
++
++    void throwingObserverIsContained() {
++        FakeTws server([](const int fd) {
++            protobuf::ManagedAccounts accounts;
++            writeMessage(fd, core::kInManagedAccounts, accounts);
++            sendNextValidId(fd);
++        });
++        IbClient client;
++        const auto bad = std::make_shared<Recorder>();
++        bad->onAccounts = [] { throw std::runtime_error("expected by the test"); };
++        client.session().addObserver(bad);
++        CHECK(client.connect(server.options()));
++    }
++
++    void reportsConnectFailures() {
++        {
++            FakeTws server([](int) {}, core::kMaxClientVer, false);
++            IbClient client;
++            const auto result = client.connect(server.options());
++            CHECK(!result && result.error().code == core::kErrSocketException);
++        }
++        {
++            FakeTws server([](int) {}, core::kMinProtobufServerVer - 1);
++            IbClient client;
++            const auto result = client.connect(server.options());
++            CHECK(!result && result.error().code == core::kErrUnsupportedVersion);
++        }
++        {
++            FakeTws server([](int) {}); // never sends nextValidId
++            IbClient client;
++            auto options = server.options();
++            options.readyTimeout = 200ms;
++            CHECK(!client.connect(options));
++            CHECK(!client.isConnected());
++        }
++    }
++
++    void concurrentSendsKeepFramesWhole() {
++        constexpr int kThreads = 8, kPerThread = 500;
++        const std::string padding(2000, 'x');
++        std::atomic<int> good{0};
++        FakeTws server([&](const int fd) {
++            sendNextValidId(fd);
++            std::string body;
++            while (good < kThreads * kPerThread && readFrame(fd, body)) {
++                protobuf::StartApiRequest msg;
++                CHECK(msg.ParseFromArray(body.data() + 4, static_cast<int>(body.size()) - 4));
++                CHECK(msg.optionalcapabilities() == padding);
++                ++good;
++            }
++        });
++        core::MessageDispatcher dispatcher;
++        session::SessionService session(dispatcher);
++        core::Connection connection(dispatcher, session);
++        CHECK(connection.connect(server.options()));
++
++        std::vector<std::thread> threads;
++        for (int t = 0; t < kThreads; ++t) {
++            threads.emplace_back([&] {
++                protobuf::StartApiRequest msg; // any message will do
++                msg.set_optionalcapabilities(padding);
++                for (int i = 0; i < kPerThread; ++i) CHECK(connection.send(core::kOutStartApi, msg));
++            });
++        }
++        for (auto &thread: threads) thread.join();
++        CHECK(eventually([&] { return good == kThreads * kPerThread; }));
++    }
++}
++
++int main() {
++    connectsAndReconnects();
++    reconnectsAfterPeerDrop();
++    callbackMayDisconnectButNotConnect();
++    throwingObserverIsContained();
++    reportsConnectFailures();
++    concurrentSendsKeepFramesWhole();
++    std::cout << "all tests passed\n";
++}

@@ -1,46 +1,55 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <expected>
+#include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 
-#include "ConnectionOptions.h"
+#include "ConnectError.h"
+#include "core/IConnectionListener.h"
 #include "core/MessageDispatcher.h"
-#include "core/ObserverRegistry.h"
-#include "core/SocketTransport.h"
+#include "core/ObserverList.h"
+#include "observers/ConnectionObserver.h"
 
 namespace session {
-    // Session/connection domain service: v100+ handshake, StartApiRequest and the read loop.
-    class SessionService {
+    // Session/connection domain: connection events, session messages, order ids.
+    class SessionService : public core::IConnectionListener {
     public:
-        SessionService(core::ObserverRegistry &observers, core::MessageDispatcher &dispatcher);
+        explicit SessionService(core::MessageDispatcher &dispatcher);
 
-        ~SessionService();
+        void addObserver(std::shared_ptr<observers::ConnectionObserver> observer);
 
-        SessionService(const SessionService &) = delete;
+        void removeObserver(const std::shared_ptr<observers::ConnectionObserver> &observer);
 
-        SessionService &operator=(const SessionService &) = delete;
+        // Reserves and returns the next order id. Valid once connect() has succeeded.
+        [[nodiscard]] int nextOrderId();
 
-        bool connect(const ConnectionOptions &options);
+        // Blocks until the first nextValidId, a close, or the timeout.
+        std::expected<void, ConnectError> waitUntilReady(std::chrono::milliseconds timeout);
 
-        void disconnect();
+        void onOpening() override;
 
-        [[nodiscard]] bool isConnected() const;
+        void onConnectAck(const observers::ConnectAck &ack) override;
+
+        void onLocalError(int code, const std::string &message) override;
+
+        void onClosed() override;
 
     private:
-        bool sendStartApi(const ConnectionOptions &options);
+        void onNextValidId(const protobuf::NextValidId &msg);
 
-        void notifyError(int code, const std::string &message) const;
+        void onErrorMessage(const protobuf::ErrorMessage &msg);
 
-        void readLoop();
+        core::ObserverList<observers::ConnectionObserver> observers_;
+        std::atomic<int> nextOrderId_{0};
 
-        core::ObserverRegistry &observers_;
-        core::MessageDispatcher &dispatcher_;
-        core::SocketTransport transport_;
-
-        std::mutex mutex_;
-        std::thread readerThread_;
-        std::atomic<bool> running_{false};
+        std::mutex mutex_; // guards the fields below
+        std::condition_variable changed_;
+        bool ready_ = false;
+        bool closed_ = false;
+        std::string lastError_;
     };
 }

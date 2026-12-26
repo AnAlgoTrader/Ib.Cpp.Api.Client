@@ -9,13 +9,11 @@ namespace {
     class MyObserver : public observers::ConnectionObserver {
     public:
         void onConnectAck(const observers::ConnectAck &ack) override {
-            std::cout << "[connect ack] serverVersion=" << ack.serverVersion
-                    << " twsTime=" << ack.twsTime << std::endl;
+            std::cout << "[connect ack] serverVersion=" << ack.serverVersion << " twsTime=" << ack.twsTime << std::endl;
         }
 
         void onNextValidId(const protobuf::NextValidId &msg) override {
-            std::cout << "[nextValidId] orderId="
-                    << (msg.has_orderid() ? msg.orderid() : -1) << std::endl;
+            std::cout << "[nextValidId] orderId=" << (msg.has_orderid() ? msg.orderid() : -1) << std::endl;
         }
 
         void onManagedAccounts(const protobuf::ManagedAccounts &msg) override {
@@ -23,8 +21,8 @@ namespace {
         }
 
         void onNotification(const protobuf::ErrorMessage &msg) override {
-            std::cout << "[notification] code=" << (msg.has_errorcode() ? msg.errorcode() : 0)
-                    << " msg=" << msg.errormsg() << std::endl;
+            std::cout << "[notification] code=" << (msg.has_errorcode() ? msg.errorcode() : 0) << " msg=" << msg.
+                    errormsg() << std::endl;
         }
 
         void onWarning(const protobuf::ErrorMessage &msg) override {
@@ -46,14 +44,15 @@ namespace {
 int main() {
     IbClient client;
     const auto observer = std::make_shared<MyObserver>();
-    client.addObserver(observer);
+    client.session().addObserver(observer);
 
     ConnectionOptions options;
     options.host = "127.0.0.1";
     options.port = 4001;
     options.clientId = 0;
 
-    if (!client.connect(options)) {
+    if (const auto result = client.connect(options); !result) {
+        std::cerr << "connect failed: " << result.error().code << " " << result.error().message << std::endl;
         return 1;
     }
 

@@ -1,26 +1,28 @@
 #include "IbClient.h"
-#include "session/SessionMessageDecoder.h"
 
-IbClient::IbClient() : session_(observers_, dispatcher_) {
-    dispatcher_.addDecoder(std::make_shared<session::SessionMessageDecoder>(observers_));
+IbClient::IbClient() : session_(dispatcher_), connection_(dispatcher_, session_) {
 }
 
-bool IbClient::connect(const ConnectionOptions& options) {
-    return session_.connect(options);
+IbClient::~IbClient() {
+    // Stop the reader thread while every service is still alive.
+    connection_.disconnect();
+}
+
+std::expected<void, ConnectError> IbClient::connect(const ConnectionOptions &options) {
+    if (auto opened = connection_.connect(options); !opened) {
+        return opened;
+    }
+    auto ready = session_.waitUntilReady(options.readyTimeout);
+    if (!ready) {
+        connection_.disconnect();
+    }
+    return ready;
 }
 
 void IbClient::disconnect() {
-    session_.disconnect();
+    connection_.disconnect();
 }
 
 bool IbClient::isConnected() const {
-    return session_.isConnected();
-}
-
-void IbClient::addObserver(observers::ObserverPtr observer) {
-    observers_.add(std::move(observer));
-}
-
-void IbClient::removeObserver(const observers::ObserverPtr& observer) {
-    observers_.remove(observer);
+    return connection_.isConnected();
 }

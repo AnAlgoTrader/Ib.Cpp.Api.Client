@@ -6,8 +6,6 @@
 #include "ManagedAccounts.pb.h"
 #include "NextValidId.pb.h"
 
-#include "observers/IbObserver.h"
-
 namespace observers {
     struct ConnectAck {
         int serverVersion = 0;
@@ -15,9 +13,12 @@ namespace observers {
     };
 
     // Session/connection domain callbacks. All API payloads are protobuf messages.
-    class ConnectionObserver : public IbObserver {
+    // Callbacks run on the connection's reader thread.
+    class ConnectionObserver {
     public:
-        // Sent after the v100+ handshake, before StartApiRequest.
+        virtual ~ConnectionObserver() = default;
+
+        // Result of the v100+ handshake.
         virtual void onConnectAck(const ConnectAck & /*ack*/) {
         }
 
@@ -37,6 +38,7 @@ namespace observers {
         }
 
         // True TWS errors, local client errors and unrecognized codes.
+        // Failures of connect() itself are returned by connect(), not reported here.
         virtual void onError(const protobuf::ErrorMessage & /*msg*/) {
         }
 

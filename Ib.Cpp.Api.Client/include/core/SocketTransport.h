@@ -1,11 +1,15 @@
 #pragma once
 
-#include <atomic>
+#include <chrono>
 #include <string>
 #include <string_view>
 
 namespace core {
     // POSIX TCP transport with v100+ 4-byte length-prefixed framing.
+    //
+    // Not self-synchronizing. The owner (core::Connection) guarantees that open() and
+    // close() never run while another thread uses the socket. shutdown() is the way to
+    // wake a thread blocked in send/receive; it never releases the descriptor.
     class SocketTransport {
     public:
         SocketTransport() = default;
@@ -16,19 +20,26 @@ namespace core {
 
         SocketTransport &operator=(const SocketTransport &) = delete;
 
-        bool connect(const std::string &host, int port, std::string &error);
+        bool open(const std::string &host, int port, std::chrono::milliseconds timeout, std::string &error);
 
-        void disconnect();
+        void shutdown() const;
 
-        [[nodiscard]] bool isConnected() const;
+        void close();
 
-        bool sendAll(std::string_view data, std::string &error);
+        [[nodiscard]] bool isOpen() const;
 
-        bool receiveFrame(std::string &body, std::string &error);
+        // Zero means block forever.
+        void setReceiveTimeout(std::chrono::milliseconds timeout) const;
+
+        void setSendTimeout(std::chrono::milliseconds timeout) const;
+
+        bool sendAll(std::string_view data, std::string &error) const;
+
+        bool receiveFrame(std::string &body, std::string &error) const;
 
     private:
-        bool receiveExact(char *buffer, size_t size, std::string &error);
+        bool receiveExact(char *buffer, size_t size, std::string &error) const;
 
-        std::atomic<int> fd_{-1};
+        int fd_ = -1;
     };
 }
