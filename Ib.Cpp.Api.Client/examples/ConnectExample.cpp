@@ -48,7 +48,7 @@ int main() {
 
     ConnectionOptions options;
     options.host = "127.0.0.1";
-    options.port = 4001;
+    options.port = 4002;
     options.clientId = 0;
 
     if (const auto result = client.connect(options); !result) {
