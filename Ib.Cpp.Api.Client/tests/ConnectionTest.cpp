@@ -122,7 +122,7 @@ namespace {
         constexpr int kThreads = 8, kPerThread = 500;
         const std::string padding(2000, 'x');
         std::atomic good{0};
-        FakeTws server([&](const int fd) {
+        const FakeTws server([&](const int fd) {
             sendNextValidId(fd);
             std::string body;
             while (good < kThreads * kPerThread && readFrame(fd, body)) {

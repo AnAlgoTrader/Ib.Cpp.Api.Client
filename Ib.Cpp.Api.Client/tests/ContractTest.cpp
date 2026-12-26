@@ -23,7 +23,7 @@ namespace {
         std::string payload;
 
         template<typename T>
-        T as() const {
+        [[nodiscard]] T as() const {
             T message;
             CHECK(message.ParseFromString(payload));
             return message;
@@ -125,7 +125,7 @@ namespace {
     }
 
     void reportsErrorsTimeoutsAndDisconnects() {
-        std::atomic<bool> cancelled{false};
+        std::atomic cancelled{false};
         const FakeTws server([&](const int fd) {
             sendNextValidId(fd);
             Incoming in;
@@ -170,7 +170,7 @@ namespace {
         });
         IbClient client;
         const auto recorder = std::make_shared<Recorder>();
-        std::atomic<int> code{0};
+        std::atomic code{0};
         recorder->onAccounts = [&] {
             if (const auto result = client.contracts().details(stock("A")); !result) code = result.error().code;
         };

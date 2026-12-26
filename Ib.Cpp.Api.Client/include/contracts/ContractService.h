@@ -30,7 +30,7 @@ namespace contracts {
         static constexpr std::chrono::milliseconds kDefaultTimeout{10000};
 
         template<typename T>
-        using Future = typename core::PendingRequests<T>::Future;
+        using Future = core::PendingRequests<T>::Future;
 
         ContractService(core::MessageDispatcher &dispatcher, core::IMessageSender &sender, core::RequestIds &ids);
 
@@ -86,7 +86,7 @@ namespace contracts {
 
         // Returns true if the request timed out here.
         template<typename T>
-        bool expire(core::PendingRequests<T> &pending, const Request<T> &request, std::chrono::milliseconds timeout);
+        static bool expire(core::PendingRequests<T> &pending, const Request<T> &request, std::chrono::milliseconds timeout);
 
         template<typename T>
         core::Result<T> await(core::PendingRequests<T> &pending, const Request<T> &request,

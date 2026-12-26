@@ -15,13 +15,13 @@
 namespace contracts {
     namespace {
         core::RequestError notSent() {
-            return {core::kErrNotConnected, "Not connected"};
+            return {.code = core::kErrNotConnected, .message = "Not connected"};
         }
 
         template<typename T>
         core::Result<T> calledFromCallback() {
             return std::unexpected(core::RequestError{
-                core::kErrCalledFromCallback, "Blocking request called from a callback: use requestX()"
+                .code = core::kErrCalledFromCallback, .message = "Blocking request called from a callback: use requestX()"
             });
         }
     }
@@ -79,7 +79,7 @@ namespace contracts {
         if (!sender_.send(core::kOutContractData, request)) {
             details_.fail(reqId, notSent());
         }
-        return {reqId, future};
+        return {.key = reqId, .future = future};
     }
 
     ContractService::Request<SymbolMatches> ContractService::sendMatchingSymbols(const std::string &pattern) {
@@ -92,7 +92,7 @@ namespace contracts {
         if (!sender_.send(core::kOutMatchingSymbols, request)) {
             symbols_.fail(reqId, notSent());
         }
-        return {reqId, future};
+        return {.key = reqId, .future = future};
     }
 
     ContractService::Request<OptionParameters> ContractService::sendOptionParameters(
@@ -111,7 +111,7 @@ namespace contracts {
         if (!sender_.send(core::kOutSecDefOptParams, request)) {
             optionParameters_.fail(reqId, notSent());
         }
-        return {reqId, future};
+        return {.key = reqId, .future = future};
     }
 
     ContractService::Request<PriceIncrements> ContractService::sendMarketRule(const int marketRuleId) {
@@ -123,10 +123,8 @@ namespace contracts {
                 marketRules_.fail(marketRuleId, notSent());
             }
         }
-        return {marketRuleId, future};
+        return {.key = marketRuleId, .future = future};
     }
-
-    // ---- waiting ----------------------------------------------------------------
 
     template<typename T>
     bool ContractService::expire(core::PendingRequests<T> &pending, const Request<T> &request,
@@ -209,14 +207,14 @@ namespace contracts {
     // ---- errors and disconnects ---------------------------------------------------
 
     bool ContractService::onRequestError(const protobuf::ErrorMessage &error) {
-        const core::RequestError requestError{error.errorcode(), error.errormsg()};
+        const core::RequestError requestError{.code = error.errorcode(), .message = error.errormsg()};
         return details_.fail(error.id(), requestError) ||
                symbols_.fail(error.id(), requestError) ||
                optionParameters_.fail(error.id(), requestError);
     }
 
     void ContractService::onDisconnected() {
-        const core::RequestError error{core::kErrNotConnected, "Disconnected before the reply"};
+        const core::RequestError error{.code = core::kErrNotConnected, .message = "Disconnected before the reply"};
         details_.failAll(error);
         symbols_.failAll(error);
         optionParameters_.failAll(error);
