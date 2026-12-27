@@ -25,7 +25,7 @@ namespace account {
         std::string updateTime;
     };
 
-    inline constexpr const char *kDefaultSummaryTags =
+    inline constexpr auto kDefaultSummaryTags =
             "AccountType,NetLiquidation,TotalCashValue,SettledCash,BuyingPower,GrossPositionValue,"
             "InitMarginReq,MaintMarginReq,AvailableFunds,ExcessLiquidity";
 
@@ -140,11 +140,11 @@ namespace account {
         core::Sent<AccountValues> sendAccountValues(const std::string &account, const std::string &modelCode,
                                                     bool ledgerAndNlv);
 
-        bool sendPortfolioRequest(bool subscribe, const std::string &account);
+        bool sendPortfolioRequest(bool subscribe, const std::string &account) const;
 
-        bool sendPositionsRequest();
+        bool sendPositionsRequest() const;
 
-        void sendCancelPositions();
+        void sendCancelPositions() const;
 
         template<typename TCancel>
         void cancel(int msgId, int reqId);
