@@ -18,6 +18,15 @@ namespace core {
     inline constexpr int kMinCancelHistoricalTicksServerVer = 215;
 
     // Outgoing message ids.
+    inline constexpr int kOutPlaceOrder = 3;
+    inline constexpr int kOutCancelOrder = 4;
+    inline constexpr int kOutOpenOrders = 5;
+    inline constexpr int kOutExecutions = 7;
+    inline constexpr int kOutAutoOpenOrders = 15;
+    inline constexpr int kOutAllOpenOrders = 16;
+    inline constexpr int kOutExerciseOptions = 21;
+    inline constexpr int kOutGlobalCancel = 58;
+    inline constexpr int kOutCompletedOrders = 99;
     inline constexpr int kOutMarketDepth = 10;
     inline constexpr int kOutCancelMarketDepth = 11;
     inline constexpr int kOutRealTimeBars = 50;
@@ -122,6 +131,15 @@ namespace core {
     inline constexpr int kInRerouteMarketData = 91;
     inline constexpr int kInRerouteMarketDepth = 92;
     inline constexpr int kInTickByTick = 99;
+    inline constexpr int kInOrderStatus = 3;
+    inline constexpr int kInOpenOrder = 5;
+    inline constexpr int kInExecutionDetails = 11;
+    inline constexpr int kInOpenOrdersEnd = 53;
+    inline constexpr int kInExecutionDetailsEnd = 55;
+    inline constexpr int kInCommissionAndFees = 59;
+    inline constexpr int kInOrderBound = 100;
+    inline constexpr int kInCompletedOrder = 101;
+    inline constexpr int kInCompletedOrdersEnd = 102;
 
     // Local/TWS error codes used when reporting errors as protobuf::ErrorMessage.
     inline constexpr int kErrAlreadyConnected = 501;

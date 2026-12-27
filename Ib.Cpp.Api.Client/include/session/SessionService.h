@@ -11,6 +11,7 @@
 
 #include "ConnectError.h"
 #include "core/IConnectionListener.h"
+#include "core/IOrderMessageListener.h"
 #include "core/MessageDispatcher.h"
 #include "core/ObserverList.h"
 #include "core/Request.h"
@@ -29,6 +30,9 @@ namespace session {
         // Routes request errors and disconnects to a service. Register before connecting;
         // the owner must outlive the connection.
         void addRequestOwner(core::IRequestOwner &owner);
+
+        // Receives errors and warnings about orders. Register before connecting.
+        void setOrderMessageListener(core::IOrderMessageListener &listener);
 
         // Reserves and returns the next order id. Valid once connect() has succeeded.
         [[nodiscard]] int nextOrderId();
@@ -51,6 +55,7 @@ namespace session {
 
         core::ObserverList<observers::ConnectionObserver> observers_;
         std::vector<core::IRequestOwner *> requestOwners_;
+        core::IOrderMessageListener *orderListener_ = nullptr;
         std::atomic<int> nextOrderId_{0};
 
         std::mutex mutex_; // guards the fields below

@@ -11,6 +11,7 @@
 #include "history/HistoryService.h"
 #include "marketdata/MarketDataService.h"
 #include "news/NewsService.h"
+#include "orders/OrderService.h"
 #include "session/SessionService.h"
 
 // Composition root: wires the connection to the domain services and exposes them.
@@ -44,6 +45,8 @@ public:
 
     [[nodiscard]] marketdata::MarketDataService &marketData() { return marketData_; }
 
+    [[nodiscard]] orders::OrderService &orders() { return orders_; }
+
 private:
     // Order matters: each member uses the ones declared before it.
     core::MessageDispatcher dispatcher_;
@@ -55,4 +58,5 @@ private:
     news::NewsService news_;
     account::AccountService account_;
     marketdata::MarketDataService marketData_;
+    orders::OrderService orders_;
 };

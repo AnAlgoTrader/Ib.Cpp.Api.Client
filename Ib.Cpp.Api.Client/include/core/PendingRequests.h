@@ -39,6 +39,15 @@ namespace core {
             }
         }
 
+        // Applies func to every pending value.
+        template<typename Func>
+        void updateAll(Func &&func) {
+            std::lock_guard lock(mutex_);
+            for (auto &[key, entry]: entries_) {
+                func(entry.value);
+            }
+        }
+
         bool complete(const int key) {
             std::lock_guard lock(mutex_);
             const auto node = entries_.extract(key);

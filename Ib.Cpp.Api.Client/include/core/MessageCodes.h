@@ -41,6 +41,10 @@ namespace core {
             case 10167: // Showing delayed market data instead
             case 317:   // Market depth reset: empty the book, updates continue
             case 2152:  // Some depth exchanges need more subscriptions
+            case 202:   // Order cancelled
+            case 399:   // Order message, e.g. it will wait for the market to open
+            case 404:   // Order held while shares are located
+            case 2109:  // Order attribute ignored
             case 2174:  // Date-time given without a time zone
             case 2176:  // Fractional sizes trimmed for this API version
                 return MessageSeverity::Warning;

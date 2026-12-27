@@ -37,6 +37,10 @@ namespace session {
         requestOwners_.push_back(&owner);
     }
 
+    void SessionService::setOrderMessageListener(core::IOrderMessageListener &listener) {
+        orderListener_ = &listener;
+    }
+
     int SessionService::nextOrderId() {
         return nextOrderId_.fetch_add(1);
     }
@@ -82,6 +86,11 @@ namespace session {
     }
 
     void SessionService::onErrorMessage(const protobuf::ErrorMessage &msg) {
+        // Order ids are small and positive; request ids start at kFirstRequestId.
+        if (orderListener_ != nullptr && msg.id() > 0 && msg.id() < core::kFirstRequestId &&
+            orderListener_->onOrderMessage(msg)) {
+            return;
+        }
         switch (core::classifyMessage(msg)) {
             case core::MessageSeverity::Notification:
                 observers_.notify([&](observers::ConnectionObserver &o) { o.onNotification(msg); });

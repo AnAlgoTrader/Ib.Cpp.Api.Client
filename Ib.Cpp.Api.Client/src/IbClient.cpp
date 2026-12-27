@@ -7,12 +7,15 @@ IbClient::IbClient()
       history_(dispatcher_, connection_, requestIds_),
       news_(dispatcher_, connection_, requestIds_),
       account_(dispatcher_, connection_, requestIds_),
-      marketData_(dispatcher_, connection_, requestIds_) {
+      marketData_(dispatcher_, connection_, requestIds_),
+      orders_(dispatcher_, connection_, requestIds_, [this] { return session_.nextOrderId(); }) {
     session_.addRequestOwner(contracts_);
     session_.addRequestOwner(history_);
     session_.addRequestOwner(news_);
     session_.addRequestOwner(account_);
     session_.addRequestOwner(marketData_);
+    session_.addRequestOwner(orders_);
+    session_.setOrderMessageListener(orders_);
 }
 
 IbClient::~IbClient() {
