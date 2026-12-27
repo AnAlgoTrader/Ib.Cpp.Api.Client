@@ -427,3 +427,4 @@ FodyWeavers.xsd
 /build/
 /Library/build
 /Ib.Cpp.Api.Client/.idea
+/Ib.Cpp.Api.Client.Examples/.idea

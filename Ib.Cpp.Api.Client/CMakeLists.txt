@@ -110,25 +110,18 @@ target_include_directories(ib_client
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_link_libraries(ib_client PUBLIC Ib.Cpp.Api.Client::proto)
+# Consumers need C++23 too.
+target_compile_features(ib_client PUBLIC cxx_std_23)
 
 # Convenience aggregate target for the project name.
 add_custom_target(Ib.Cpp.Api.Client ALL DEPENDS ib_client)
 
-# Examples
-add_executable(ib_connect_example examples/ConnectExample.cpp)
-target_link_libraries(ib_connect_example PRIVATE ib_client)
-add_executable(ib_contract_example examples/ContractExample.cpp)
-target_link_libraries(ib_contract_example PRIVATE ib_client)
-add_executable(ib_history_example examples/HistoryExample.cpp)
-target_link_libraries(ib_history_example PRIVATE ib_client)
-add_executable(ib_news_example examples/NewsExample.cpp)
-target_link_libraries(ib_news_example PRIVATE ib_client)
-add_executable(ib_account_example examples/AccountExample.cpp)
-target_link_libraries(ib_account_example PRIVATE ib_client)
-
 # Tests (run with: ctest --test-dir <build dir>)
+# Only when this is the project being built, not when another one consumes the library.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 include(CTest)
-if(BUILD_TESTING)
+endif()
+if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 add_executable(ib_connection_test tests/ConnectionTest.cpp)
 target_link_libraries(ib_connection_test PRIVATE ib_client)
 add_test(NAME connection COMMAND ib_connection_test)

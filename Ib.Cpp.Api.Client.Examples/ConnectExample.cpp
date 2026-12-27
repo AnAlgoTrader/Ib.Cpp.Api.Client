@@ -6,7 +6,7 @@
 #include "observers/ConnectionObserver.h"
 
 namespace {
-    class MyObserver : public observers::ConnectionObserver {
+    class LocalConnectionObserver : public observers::ConnectionObserver {
     public:
         void onConnectAck(const observers::ConnectAck &ack) override {
             std::cout << "[connect ack] serverVersion=" << ack.serverVersion << " twsTime=" << ack.twsTime << std::endl;
@@ -43,7 +43,7 @@ namespace {
 
 int main() {
     IbClient client;
-    const auto observer = std::make_shared<MyObserver>();
+    const auto observer = std::make_shared<LocalConnectionObserver>();
     client.session().addObserver(observer);
 
     const ConnectionOptions options;
