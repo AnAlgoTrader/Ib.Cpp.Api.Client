@@ -1,0 +1,355 @@
+diff --git a/Ib.Cpp.Api.Client.Examples/MarketDataExample.cpp b/Ib.Cpp.Api.Client.Examples/MarketDataExample.cpp
+index 98cce41..e305e76 100644
+--- a/Ib.Cpp.Api.Client.Examples/MarketDataExample.cpp
++++ b/Ib.Cpp.Api.Client.Examples/MarketDataExample.cpp
+@@ -1,22 +1,18 @@
+ #include <chrono>
+ #include <iostream>
++#include <string>
+ #include <thread>
+ 
+ #include "IbClient.h"
+ 
+ namespace {
+-    // Keeps a live quote and prints it on every price change.
+     struct Printer : marketdata::QuoteObserver {
+-        marketdata::Quote quote;
+-
+-        void onPrice(const protobuf::TickPrice &tick) override {
+-            quote.apply(tick);
+-            std::cout << "bid=" << quote.bid.value_or(0) << " ask=" << quote.ask.value_or(0)
+-                    << " last=" << quote.last.value_or(0) << (quote.delayed ? " (delayed)" : "") << std::endl;
++        void onQuote(const marketdata::Quote &quote) override {
++            std::cout << "bid=" << *quote.bid << " ask=" << *quote.ask
++                    << " last=" << (quote.last ? std::to_string(*quote.last) : "-")
++                    << (quote.delayed ? " (delayed)" : "") << std::endl;
+         }
+ 
+-        void onSize(const protobuf::TickSize &tick) override { quote.apply(tick); }
+-
+         void onError(const core::RequestError &error) override {
+             std::cerr << error.code << " " << error.message << std::endl;
+         }
+diff --git a/Ib.Cpp.Api.Client/include/marketdata/MarketDataObservers.h b/Ib.Cpp.Api.Client/include/marketdata/MarketDataObservers.h
+index 8f218da..0ff2cb0 100644
+--- a/Ib.Cpp.Api.Client/include/marketdata/MarketDataObservers.h
++++ b/Ib.Cpp.Api.Client/include/marketdata/MarketDataObservers.h
+@@ -15,6 +15,7 @@
+ #include "TickSize.pb.h"
+ #include "TickString.pb.h"
+ #include "core/Request.h"
++#include "marketdata/Quote.h"
+ 
+ // Called on the reader thread; keep it short.
+ // onError() means the subscription is over: TWS rejected it or the connection closed.
+@@ -22,8 +23,11 @@ namespace marketdata {
+     class QuoteObserver {
+     public:
+         virtual ~QuoteObserver() = default;
+-        virtual void onPrice(const protobuf::TickPrice &) {} // carries the matching size too
+-        virtual void onSize(const protobuf::TickSize &) {}
++        // Called only while both bid and ask are known, whenever the quote changes.
++        virtual void onQuote(const Quote &) {}
++        // Ticks that are not part of Quote, such as mark price.
++        virtual void onOtherPrice(const protobuf::TickPrice &) {}
++        virtual void onOtherSize(const protobuf::TickSize &) {}
+         virtual void onString(const protobuf::TickString &) {}
+         virtual void onGeneric(const protobuf::TickGeneric &) {}
+         virtual void onOptionComputation(const protobuf::TickOptionComputation &) {}
+diff --git a/Ib.Cpp.Api.Client/include/marketdata/MarketDataService.h b/Ib.Cpp.Api.Client/include/marketdata/MarketDataService.h
+index 8631030..a285f3d 100644
+--- a/Ib.Cpp.Api.Client/include/marketdata/MarketDataService.h
++++ b/Ib.Cpp.Api.Client/include/marketdata/MarketDataService.h
+@@ -49,6 +49,7 @@ namespace marketdata {
+         core::Result<Quote> snapshot(const protobuf::Contract &contract,
+                                      std::chrono::milliseconds timeout = kDefaultTimeout);
+ 
++        // Instruments without a bid and ask, such as indices, never call onQuote().
+         // genericTicks: comma separated ids for extra data, e.g. "100,101,233".
+         core::Result<int> subscribeQuotes(const protobuf::Contract &contract,
+                                           std::shared_ptr<QuoteObserver> observer,
+@@ -107,11 +108,19 @@ namespace marketdata {
+         void onDisconnected() override;
+ 
+     private:
++        struct QuoteSubscription {
++            std::shared_ptr<QuoteObserver> observer;
++            Quote quote; // touched by the reader thread only
++        };
++
+         struct DepthSubscription {
+             std::shared_ptr<DepthObserver> observer;
+             bool smartDepth = false; // needed again to cancel
+         };
+ 
++        template<typename TTick>
++        void onQuoteTick(const TTick &tick, void (QuoteObserver::*onOther)(const TTick &));
++
+         core::Sent<Quote> sendSnapshot(const protobuf::Contract &contract);
+ 
+         core::Sent<protobuf::TickOptionComputation> sendImpliedVolatility(const protobuf::Contract &option,
+@@ -152,7 +161,7 @@ namespace marketdata {
+         core::PendingRequests<DepthExchanges> depthExchanges_; // no request id: one shared entry
+         core::PendingRequests<SmartComponents> smartComponents_;
+ 
+-        core::Subscriptions<QuoteObserver> quoteObservers_;
++        core::Subscriptions<QuoteSubscription> quoteSubscriptions_;
+         core::Subscriptions<DepthSubscription> depthSubscriptions_;
+         core::Subscriptions<TickByTickObserver> tickByTickObservers_;
+         core::Subscriptions<RealTimeBarObserver> barObservers_;
+diff --git a/Ib.Cpp.Api.Client/include/marketdata/Quote.h b/Ib.Cpp.Api.Client/include/marketdata/Quote.h
+index 7b4e85d..a574c9a 100644
+--- a/Ib.Cpp.Api.Client/include/marketdata/Quote.h
++++ b/Ib.Cpp.Api.Client/include/marketdata/Quote.h
+@@ -8,14 +8,16 @@
+ 
+ namespace marketdata {
+     // The latest of the common ticks. A field stays empty until TWS sends it.
+-    // apply() can also be used from a QuoteObserver to keep a live quote.
+     struct Quote {
+         std::optional<double> bid, ask, last, open, high, low, close;
+         std::string bidSize, askSize, lastSize, volume;
+         bool delayed = false; // at least one value is delayed data
+ 
+-        void apply(const protobuf::TickPrice &tick);
++        // False if the tick is not one of the fields above.
++        bool apply(const protobuf::TickPrice &tick);
+ 
+-        void apply(const protobuf::TickSize &tick);
++        bool apply(const protobuf::TickSize &tick);
++
++        bool operator==(const Quote &) const = default;
+     };
+ }
+diff --git a/Ib.Cpp.Api.Client/src/marketdata/MarketDataService.cpp b/Ib.Cpp.Api.Client/src/marketdata/MarketDataService.cpp
+index 57417ba..7df2924 100644
+--- a/Ib.Cpp.Api.Client/src/marketdata/MarketDataService.cpp
++++ b/Ib.Cpp.Api.Client/src/marketdata/MarketDataService.cpp
+@@ -54,54 +54,46 @@ namespace marketdata {
+ 
+     void MarketDataService::registerQuoteHandlers(core::MessageDispatcher &dispatcher) {
+         dispatcher.on<protobuf::TickPrice>(core::kInTickPrice, [this](const protobuf::TickPrice &msg) {
+-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                core::safeCall([&] { observer->onPrice(msg); });
+-            } else {
+-                snapshots_.update(msg.reqid(), [&](Quote &quote) { quote.apply(msg); });
+-            }
++            onQuoteTick(msg, &QuoteObserver::onOtherPrice);
+         });
+         dispatcher.on<protobuf::TickSize>(core::kInTickSize, [this](const protobuf::TickSize &msg) {
+-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                core::safeCall([&] { observer->onSize(msg); });
+-            } else {
+-                snapshots_.update(msg.reqid(), [&](Quote &quote) { quote.apply(msg); });
+-            }
++            onQuoteTick(msg, &QuoteObserver::onOtherSize);
+         });
+         dispatcher.on<protobuf::TickSnapshotEnd>(
+             core::kInTickSnapshotEnd, [this](const protobuf::TickSnapshotEnd &msg) {
+                 snapshots_.complete(msg.reqid());
+             });
+         dispatcher.on<protobuf::TickString>(core::kInTickString, [this](const protobuf::TickString &msg) {
+-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                core::safeCall([&] { observer->onString(msg); });
++            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
++                core::safeCall([&] { subscription->observer->onString(msg); });
+             }
+         });
+         dispatcher.on<protobuf::TickGeneric>(core::kInTickGeneric, [this](const protobuf::TickGeneric &msg) {
+-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                core::safeCall([&] { observer->onGeneric(msg); });
++            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
++                core::safeCall([&] { subscription->observer->onGeneric(msg); });
+             }
+         });
+         dispatcher.on<protobuf::TickReqParams>(core::kInTickReqParams, [this](const protobuf::TickReqParams &msg) {
+-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                core::safeCall([&] { observer->onParameters(msg); });
++            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
++                core::safeCall([&] { subscription->observer->onParameters(msg); });
+             }
+         });
+         dispatcher.on<protobuf::MarketDataType>(core::kInMarketDataType, [this](const protobuf::MarketDataType &msg) {
+-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                core::safeCall([&] { observer->onDataType(msg); });
++            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
++                core::safeCall([&] { subscription->observer->onDataType(msg); });
+             }
+         });
+         dispatcher.on<protobuf::RerouteMarketDataRequest>(
+             core::kInRerouteMarketData, [this](const protobuf::RerouteMarketDataRequest &msg) {
+-                if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                    core::safeCall([&] { observer->onReroute(msg); });
++                if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
++                    core::safeCall([&] { subscription->observer->onReroute(msg); });
+                 }
+             });
+         // Ticks of an option subscription and replies to a calculation share this message.
+         dispatcher.on<protobuf::TickOptionComputation>(
+             core::kInTickOptionComputation, [this](const protobuf::TickOptionComputation &msg) {
+-                if (const auto observer = quoteObservers_.find(msg.reqid())) {
+-                    core::safeCall([&] { observer->onOptionComputation(msg); });
++                if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
++                    core::safeCall([&] { subscription->observer->onOptionComputation(msg); });
+                     return;
+                 }
+                 const auto assign = [&](protobuf::TickOptionComputation &value) { value = msg; };
+@@ -112,6 +104,22 @@ namespace marketdata {
+             });
+     }
+ 
++    template<typename TTick>
++    void MarketDataService::onQuoteTick(const TTick &tick, void (QuoteObserver::*onOther)(const TTick &)) {
++        const auto subscription = quoteSubscriptions_.find(tick.reqid());
++        if (!subscription) {
++            snapshots_.update(tick.reqid(), [&](Quote &quote) { quote.apply(tick); });
++            return;
++        }
++        Quote &quote = subscription->quote;
++        const Quote previous = quote;
++        if (!quote.apply(tick)) {
++            core::safeCall([&] { (subscription->observer.get()->*onOther)(tick); });
++        } else if (quote.bid && quote.ask && quote != previous) {
++            core::safeCall([&] { subscription->observer->onQuote(quote); });
++        }
++    }
++
+     // ---- depth, tick-by-tick, bars and exchanges ----------------------------------
+ 
+     void MarketDataService::registerStreamHandlers(core::MessageDispatcher &dispatcher) {
+@@ -284,11 +292,15 @@ namespace marketdata {
+         if (!genericTicks.empty()) {
+             message.set_genericticklist(genericTicks);
+         }
+-        return subscribe(quoteObservers_, std::move(observer), core::kOutMarketData, message);
++        std::shared_ptr<QuoteSubscription> subscription;
++        if (observer) {
++            subscription = std::make_shared<QuoteSubscription>(std::move(observer));
++        }
++        return subscribe(quoteSubscriptions_, std::move(subscription), core::kOutMarketData, message);
+     }
+ 
+     void MarketDataService::unsubscribeQuotes(const int subscriptionId) {
+-        if (quoteObservers_.take(subscriptionId)) {
++        if (quoteSubscriptions_.take(subscriptionId)) {
+             cancel<protobuf::CancelMarketData>(core::kOutCancelMarketData, subscriptionId);
+         }
+     }
+@@ -420,11 +432,13 @@ namespace marketdata {
+             return observer != nullptr;
+         };
+         const int id = error.id();
++        if (const auto quotes = quoteSubscriptions_.take(id)) {
++            return notify(quotes->observer);
++        }
+         if (const auto depth = depthSubscriptions_.take(id)) {
+             return notify(depth->observer);
+         }
+-        return notify(quoteObservers_.take(id)) ||
+-               notify(tickByTickObservers_.take(id)) ||
++        return notify(tickByTickObservers_.take(id)) ||
+                notify(barObservers_.take(id)) ||
+                snapshots_.fail(id, requestError) ||
+                impliedVolatilities_.fail(id, requestError) ||
+@@ -443,9 +457,11 @@ namespace marketdata {
+         const auto notify = [&](const auto &observer) {
+             core::safeCall([&] { observer->onError(error); });
+         };
+-        std::ranges::for_each(quoteObservers_.takeAll(), notify);
+         std::ranges::for_each(tickByTickObservers_.takeAll(), notify);
+         std::ranges::for_each(barObservers_.takeAll(), notify);
++        for (const auto &quotes: quoteSubscriptions_.takeAll()) {
++            notify(quotes->observer);
++        }
+         for (const auto &depth: depthSubscriptions_.takeAll()) {
+             notify(depth->observer);
+         }
+diff --git a/Ib.Cpp.Api.Client/src/marketdata/Quote.cpp b/Ib.Cpp.Api.Client/src/marketdata/Quote.cpp
+index 5df763e..8d276f1 100644
+--- a/Ib.Cpp.Api.Client/src/marketdata/Quote.cpp
++++ b/Ib.Cpp.Api.Client/src/marketdata/Quote.cpp
+@@ -16,7 +16,7 @@ namespace marketdata {
+         }
+     }
+ 
+-    void Quote::apply(const protobuf::TickPrice &tick) {
++    bool Quote::apply(const protobuf::TickPrice &tick) {
+         std::optional<double> *price;
+         std::string *size = nullptr;
+         switch (tick.ticktype()) {
+@@ -27,7 +27,7 @@ namespace marketdata {
+             case Low: case DelayedLow: price = &low; break;
+             case Close: case DelayedClose: price = &close; break;
+             case Open: case DelayedOpen: price = &open; break;
+-            default: return;
++            default: return false;
+         }
+         // -1 with nothing behind it means "no data". Combos can have real negative prices.
+         if (tick.price() == -1 && (tick.size().empty() || tick.size() == "0")) {
+@@ -39,18 +39,20 @@ namespace marketdata {
+             *size = tick.size();
+         }
+         delayed = delayed || isDelayed(tick.ticktype());
++        return true;
+     }
+ 
+-    void Quote::apply(const protobuf::TickSize &tick) {
++    bool Quote::apply(const protobuf::TickSize &tick) {
+         std::string *size;
+         switch (tick.ticktype()) {
+             case BidSize: case DelayedBidSize: size = &bidSize; break;
+             case AskSize: case DelayedAskSize: size = &askSize; break;
+             case LastSize: case DelayedLastSize: size = &lastSize; break;
+             case Volume: case DelayedVolume: size = &volume; break;
+-            default: return;
++            default: return false;
+         }
+         *size = tick.size();
+         delayed = delayed || isDelayed(tick.ticktype());
++        return true;
+     }
+ }
+diff --git a/Ib.Cpp.Api.Client/tests/MarketDataTest.cpp b/Ib.Cpp.Api.Client/tests/MarketDataTest.cpp
+index dcbc660..881b2ff 100644
+--- a/Ib.Cpp.Api.Client/tests/MarketDataTest.cpp
++++ b/Ib.Cpp.Api.Client/tests/MarketDataTest.cpp
+@@ -121,8 +121,12 @@ namespace {
+     }
+ 
+     struct Quotes : marketdata::QuoteObserver {
+-        std::atomic<int> prices{0}, error{0};
+-        void onPrice(const protobuf::TickPrice &) override { ++prices; }
++        std::atomic<int> quotes{0}, incomplete{0}, others{0}, error{0};
++        void onQuote(const marketdata::Quote &q) override {
++            if (!q.bid || !q.ask) ++incomplete;
++            ++quotes;
++        }
++        void onOtherPrice(const protobuf::TickPrice &) override { ++others; }
+         void onError(const core::RequestError &e) override { error = e.code; }
+     };
+ 
+@@ -151,7 +155,13 @@ namespace {
+             sendNextValidId(fd);
+             const auto quotes = expect<protobuf::MarketDataRequest>(fd, core::kOutMarketData);
+             CHECK(!quotes.snapshot() && quotes.genericticklist() == "233");
+-            sendPrice(fd, quotes.reqid(), 1, 10.0, "1");
++            sendPrice(fd, quotes.reqid(), 4, 10.0, "1");  // last only: nothing yet
++            sendPrice(fd, quotes.reqid(), 1, 9.0, "1");   // bid only: nothing yet
++            sendPrice(fd, quotes.reqid(), 2, 11.0, "1");  // complete: first quote
++            sendPrice(fd, quotes.reqid(), 2, 11.0, "1");  // unchanged: no event
++            sendPrice(fd, quotes.reqid(), 1, -1.0, "0");  // bid gone: silent
++            sendPrice(fd, quotes.reqid(), 1, 9.5, "1");   // back: second quote
++            sendPrice(fd, quotes.reqid(), 37, 10.0, "");  // mark price
+             expect<protobuf::CancelMarketData>(fd, core::kOutCancelMarketData);
+ 
+             const auto depth = expect<protobuf::MarketDepthRequest>(fd, core::kOutMarketDepth);
+@@ -192,7 +202,8 @@ namespace {
+         const auto quotes = std::make_shared<Quotes>();
+         const auto quoteId = data.subscribeQuotes({}, quotes, "233");
+         CHECK(quoteId);
+-        CHECK(eventually([&] { return quotes->prices == 1; }));
++        CHECK(eventually([&] { return quotes->others == 1; }));
++        CHECK(quotes->quotes == 2 && quotes->incomplete == 0);
+         data.unsubscribeQuotes(*quoteId);
+ 
+         const auto depth = std::make_shared<Depth>();

@@ -16,7 +16,7 @@ namespace marketdata {
         }
     }
 
-    void Quote::apply(const protobuf::TickPrice &tick) {
+    bool Quote::apply(const protobuf::TickPrice &tick) {
         std::optional<double> *price;
         std::string *size = nullptr;
         switch (tick.ticktype()) {
@@ -27,7 +27,7 @@ namespace marketdata {
             case Low: case DelayedLow: price = &low; break;
             case Close: case DelayedClose: price = &close; break;
             case Open: case DelayedOpen: price = &open; break;
-            default: return;
+            default: return false;
         }
         // -1 with nothing behind it means "no data". Combos can have real negative prices.
         if (tick.price() == -1 && (tick.size().empty() || tick.size() == "0")) {
@@ -39,18 +39,20 @@ namespace marketdata {
             *size = tick.size();
         }
         delayed = delayed || isDelayed(tick.ticktype());
+        return true;
     }
 
-    void Quote::apply(const protobuf::TickSize &tick) {
+    bool Quote::apply(const protobuf::TickSize &tick) {
         std::string *size;
         switch (tick.ticktype()) {
             case BidSize: case DelayedBidSize: size = &bidSize; break;
             case AskSize: case DelayedAskSize: size = &askSize; break;
             case LastSize: case DelayedLastSize: size = &lastSize; break;
             case Volume: case DelayedVolume: size = &volume; break;
-            default: return;
+            default: return false;
         }
         *size = tick.size();
         delayed = delayed || isDelayed(tick.ticktype());
+        return true;
     }
 }

@@ -15,6 +15,7 @@
 #include "TickSize.pb.h"
 #include "TickString.pb.h"
 #include "core/Request.h"
+#include "marketdata/Quote.h"
 
 // Called on the reader thread; keep it short.
 // onError() means the subscription is over: TWS rejected it or the connection closed.
@@ -22,8 +23,11 @@ namespace marketdata {
     class QuoteObserver {
     public:
         virtual ~QuoteObserver() = default;
-        virtual void onPrice(const protobuf::TickPrice &) {} // carries the matching size too
-        virtual void onSize(const protobuf::TickSize &) {}
+        // Called only while both bid and ask are known, whenever the quote changes.
+        virtual void onQuote(const Quote &) {}
+        // Ticks that are not part of Quote, such as mark price.
+        virtual void onOtherPrice(const protobuf::TickPrice &) {}
+        virtual void onOtherSize(const protobuf::TickSize &) {}
         virtual void onString(const protobuf::TickString &) {}
         virtual void onGeneric(const protobuf::TickGeneric &) {}
         virtual void onOptionComputation(const protobuf::TickOptionComputation &) {}

@@ -54,54 +54,46 @@ namespace marketdata {
 
     void MarketDataService::registerQuoteHandlers(core::MessageDispatcher &dispatcher) {
         dispatcher.on<protobuf::TickPrice>(core::kInTickPrice, [this](const protobuf::TickPrice &msg) {
-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                core::safeCall([&] { observer->onPrice(msg); });
-            } else {
-                snapshots_.update(msg.reqid(), [&](Quote &quote) { quote.apply(msg); });
-            }
+            onQuoteTick(msg, &QuoteObserver::onOtherPrice);
         });
         dispatcher.on<protobuf::TickSize>(core::kInTickSize, [this](const protobuf::TickSize &msg) {
-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                core::safeCall([&] { observer->onSize(msg); });
-            } else {
-                snapshots_.update(msg.reqid(), [&](Quote &quote) { quote.apply(msg); });
-            }
+            onQuoteTick(msg, &QuoteObserver::onOtherSize);
         });
         dispatcher.on<protobuf::TickSnapshotEnd>(
             core::kInTickSnapshotEnd, [this](const protobuf::TickSnapshotEnd &msg) {
                 snapshots_.complete(msg.reqid());
             });
         dispatcher.on<protobuf::TickString>(core::kInTickString, [this](const protobuf::TickString &msg) {
-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                core::safeCall([&] { observer->onString(msg); });
+            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
+                core::safeCall([&] { subscription->observer->onString(msg); });
             }
         });
         dispatcher.on<protobuf::TickGeneric>(core::kInTickGeneric, [this](const protobuf::TickGeneric &msg) {
-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                core::safeCall([&] { observer->onGeneric(msg); });
+            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
+                core::safeCall([&] { subscription->observer->onGeneric(msg); });
             }
         });
         dispatcher.on<protobuf::TickReqParams>(core::kInTickReqParams, [this](const protobuf::TickReqParams &msg) {
-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                core::safeCall([&] { observer->onParameters(msg); });
+            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
+                core::safeCall([&] { subscription->observer->onParameters(msg); });
             }
         });
         dispatcher.on<protobuf::MarketDataType>(core::kInMarketDataType, [this](const protobuf::MarketDataType &msg) {
-            if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                core::safeCall([&] { observer->onDataType(msg); });
+            if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
+                core::safeCall([&] { subscription->observer->onDataType(msg); });
             }
         });
         dispatcher.on<protobuf::RerouteMarketDataRequest>(
             core::kInRerouteMarketData, [this](const protobuf::RerouteMarketDataRequest &msg) {
-                if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                    core::safeCall([&] { observer->onReroute(msg); });
+                if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
+                    core::safeCall([&] { subscription->observer->onReroute(msg); });
                 }
             });
         // Ticks of an option subscription and replies to a calculation share this message.
         dispatcher.on<protobuf::TickOptionComputation>(
             core::kInTickOptionComputation, [this](const protobuf::TickOptionComputation &msg) {
-                if (const auto observer = quoteObservers_.find(msg.reqid())) {
-                    core::safeCall([&] { observer->onOptionComputation(msg); });
+                if (const auto subscription = quoteSubscriptions_.find(msg.reqid())) {
+                    core::safeCall([&] { subscription->observer->onOptionComputation(msg); });
                     return;
                 }
                 const auto assign = [&](protobuf::TickOptionComputation &value) { value = msg; };
@@ -110,6 +102,22 @@ namespace marketdata {
                 impliedVolatilities_.complete(msg.reqid());
                 optionPrices_.complete(msg.reqid());
             });
+    }
+
+    template<typename TTick>
+    void MarketDataService::onQuoteTick(const TTick &tick, void (QuoteObserver::*onOther)(const TTick &)) {
+        const auto subscription = quoteSubscriptions_.find(tick.reqid());
+        if (!subscription) {
+            snapshots_.update(tick.reqid(), [&](Quote &quote) { quote.apply(tick); });
+            return;
+        }
+        Quote &quote = subscription->quote;
+        const Quote previous = quote;
+        if (!quote.apply(tick)) {
+            core::safeCall([&] { (subscription->observer.get()->*onOther)(tick); });
+        } else if (quote.bid && quote.ask && quote != previous) {
+            core::safeCall([&] { subscription->observer->onQuote(quote); });
+        }
     }
 
     // ---- depth, tick-by-tick, bars and exchanges ----------------------------------
@@ -284,11 +292,15 @@ namespace marketdata {
         if (!genericTicks.empty()) {
             message.set_genericticklist(genericTicks);
         }
-        return subscribe(quoteObservers_, std::move(observer), core::kOutMarketData, message);
+        std::shared_ptr<QuoteSubscription> subscription;
+        if (observer) {
+            subscription = std::make_shared<QuoteSubscription>(std::move(observer));
+        }
+        return subscribe(quoteSubscriptions_, std::move(subscription), core::kOutMarketData, message);
     }
 
     void MarketDataService::unsubscribeQuotes(const int subscriptionId) {
-        if (quoteObservers_.take(subscriptionId)) {
+        if (quoteSubscriptions_.take(subscriptionId)) {
             cancel<protobuf::CancelMarketData>(core::kOutCancelMarketData, subscriptionId);
         }
     }
@@ -420,11 +432,13 @@ namespace marketdata {
             return observer != nullptr;
         };
         const int id = error.id();
+        if (const auto quotes = quoteSubscriptions_.take(id)) {
+            return notify(quotes->observer);
+        }
         if (const auto depth = depthSubscriptions_.take(id)) {
             return notify(depth->observer);
         }
-        return notify(quoteObservers_.take(id)) ||
-               notify(tickByTickObservers_.take(id)) ||
+        return notify(tickByTickObservers_.take(id)) ||
                notify(barObservers_.take(id)) ||
                snapshots_.fail(id, requestError) ||
                impliedVolatilities_.fail(id, requestError) ||
@@ -443,9 +457,11 @@ namespace marketdata {
         const auto notify = [&](const auto &observer) {
             core::safeCall([&] { observer->onError(error); });
         };
-        std::ranges::for_each(quoteObservers_.takeAll(), notify);
         std::ranges::for_each(tickByTickObservers_.takeAll(), notify);
         std::ranges::for_each(barObservers_.takeAll(), notify);
+        for (const auto &quotes: quoteSubscriptions_.takeAll()) {
+            notify(quotes->observer);
+        }
         for (const auto &depth: depthSubscriptions_.takeAll()) {
             notify(depth->observer);
         }

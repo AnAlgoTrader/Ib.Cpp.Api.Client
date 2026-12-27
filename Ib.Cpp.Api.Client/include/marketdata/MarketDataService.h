@@ -49,6 +49,7 @@ namespace marketdata {
         core::Result<Quote> snapshot(const protobuf::Contract &contract,
                                      std::chrono::milliseconds timeout = kDefaultTimeout);
 
+        // Instruments without a bid and ask, such as indices, never call onQuote().
         // genericTicks: comma separated ids for extra data, e.g. "100,101,233".
         core::Result<int> subscribeQuotes(const protobuf::Contract &contract,
                                           std::shared_ptr<QuoteObserver> observer,
@@ -107,10 +108,18 @@ namespace marketdata {
         void onDisconnected() override;
 
     private:
+        struct QuoteSubscription {
+            std::shared_ptr<QuoteObserver> observer;
+            Quote quote; // touched by the reader thread only
+        };
+
         struct DepthSubscription {
             std::shared_ptr<DepthObserver> observer;
             bool smartDepth = false; // needed again to cancel
         };
+
+        template<typename TTick>
+        void onQuoteTick(const TTick &tick, void (QuoteObserver::*onOther)(const TTick &));
 
         core::Sent<Quote> sendSnapshot(const protobuf::Contract &contract);
 
@@ -152,7 +161,7 @@ namespace marketdata {
         core::PendingRequests<DepthExchanges> depthExchanges_; // no request id: one shared entry
         core::PendingRequests<SmartComponents> smartComponents_;
 
-        core::Subscriptions<QuoteObserver> quoteObservers_;
+        core::Subscriptions<QuoteSubscription> quoteSubscriptions_;
         core::Subscriptions<DepthSubscription> depthSubscriptions_;
         core::Subscriptions<TickByTickObserver> tickByTickObservers_;
         core::Subscriptions<RealTimeBarObserver> barObservers_;

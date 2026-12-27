@@ -121,8 +121,12 @@ namespace {
     }
 
     struct Quotes : marketdata::QuoteObserver {
-        std::atomic<int> prices{0}, error{0};
-        void onPrice(const protobuf::TickPrice &) override { ++prices; }
+        std::atomic<int> quotes{0}, incomplete{0}, others{0}, error{0};
+        void onQuote(const marketdata::Quote &q) override {
+            if (!q.bid || !q.ask) ++incomplete;
+            ++quotes;
+        }
+        void onOtherPrice(const protobuf::TickPrice &) override { ++others; }
         void onError(const core::RequestError &e) override { error = e.code; }
     };
 
@@ -151,7 +155,13 @@ namespace {
             sendNextValidId(fd);
             const auto quotes = expect<protobuf::MarketDataRequest>(fd, core::kOutMarketData);
             CHECK(!quotes.snapshot() && quotes.genericticklist() == "233");
-            sendPrice(fd, quotes.reqid(), 1, 10.0, "1");
+            sendPrice(fd, quotes.reqid(), 4, 10.0, "1");  // last only: nothing yet
+            sendPrice(fd, quotes.reqid(), 1, 9.0, "1");   // bid only: nothing yet
+            sendPrice(fd, quotes.reqid(), 2, 11.0, "1");  // complete: first quote
+            sendPrice(fd, quotes.reqid(), 2, 11.0, "1");  // unchanged: no event
+            sendPrice(fd, quotes.reqid(), 1, -1.0, "0");  // bid gone: silent
+            sendPrice(fd, quotes.reqid(), 1, 9.5, "1");   // back: second quote
+            sendPrice(fd, quotes.reqid(), 37, 10.0, "");  // mark price
             expect<protobuf::CancelMarketData>(fd, core::kOutCancelMarketData);
 
             const auto depth = expect<protobuf::MarketDepthRequest>(fd, core::kOutMarketDepth);
@@ -192,7 +202,8 @@ namespace {
         const auto quotes = std::make_shared<Quotes>();
         const auto quoteId = data.subscribeQuotes({}, quotes, "233");
         CHECK(quoteId);
-        CHECK(eventually([&] { return quotes->prices == 1; }));
+        CHECK(eventually([&] { return quotes->others == 1; }));
+        CHECK(quotes->quotes == 2 && quotes->incomplete == 0);
         data.unsubscribeQuotes(*quoteId);
 
         const auto depth = std::make_shared<Depth>();

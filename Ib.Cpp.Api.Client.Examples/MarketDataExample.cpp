@@ -1,21 +1,17 @@
 #include <chrono>
 #include <iostream>
+#include <string>
 #include <thread>
 
 #include "IbClient.h"
 
 namespace {
-    // Keeps a live quote and prints it on every price change.
     struct Printer : marketdata::QuoteObserver {
-        marketdata::Quote quote;
-
-        void onPrice(const protobuf::TickPrice &tick) override {
-            quote.apply(tick);
-            std::cout << "bid=" << quote.bid.value_or(0) << " ask=" << quote.ask.value_or(0)
-                    << " last=" << quote.last.value_or(0) << (quote.delayed ? " (delayed)" : "") << std::endl;
+        void onQuote(const marketdata::Quote &quote) override {
+            std::cout << "bid=" << *quote.bid << " ask=" << *quote.ask
+                    << " last=" << (quote.last ? std::to_string(*quote.last) : "-")
+                    << (quote.delayed ? " (delayed)" : "") << std::endl;
         }
-
-        void onSize(const protobuf::TickSize &tick) override { quote.apply(tick); }
 
         void onError(const core::RequestError &error) override {
             std::cerr << error.code << " " << error.message << std::endl;
