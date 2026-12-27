@@ -66,17 +66,17 @@ namespace orders {
         void removeObserver(const std::shared_ptr<OrderObserver> &observer);
 
         // ---- placing ----
-        // Returns the order id. An order without "transmit" set is transmitted; set it to
+        // Returns the order id. An order without "transmit" set is transmitted; set it
         // false to hold one back, e.g. the parent of a bracket until its last child.
-        core::Result<int> place(const protobuf::Contract &contract, const protobuf::Order &order);
+        core::Result<int> place(const protobuf::Contract &contract, const protobuf::Order &order) const;
 
         // Replaces a working order of this client. Send the whole order, not just the changes.
-        core::Result<void> modify(int orderId, const protobuf::Contract &contract, const protobuf::Order &order);
+        core::Result<void> modify(int orderId, const protobuf::Contract &contract, const protobuf::Order &order) const;
 
-        core::Result<void> cancel(int orderId, const protobuf::OrderCancel &details = {});
+        core::Result<void> cancel(int orderId, const protobuf::OrderCancel &details = {}) const;
 
         // Cancels EVERY open order on the account, including those placed in TWS by hand.
-        core::Result<void> cancelAll();
+        core::Result<void> cancelAll() const;
 
         // Margin and commission impact of an order, without placing it (a "what-if").
         Future<protobuf::OpenOrder> requestPreview(const protobuf::Contract &contract, const protobuf::Order &order);
@@ -90,7 +90,7 @@ namespace orders {
         core::Result<OpenOrders> openOrders(OpenOrdersScope scope = OpenOrdersScope::ThisClient,
                                             std::chrono::milliseconds timeout = kDefaultTimeout);
 
-        // Filled and cancelled orders. apiOnly leaves out those entered by hand.
+        // Filled and canceled orders. apiOnly leaves out those entered by hand.
         Future<CompletedOrders> requestCompletedOrders(bool apiOnly = false);
 
         core::Result<CompletedOrders> completedOrders(bool apiOnly = false,
@@ -104,11 +104,11 @@ namespace orders {
 
         // ---- other ----
         // Gives orders entered in TWS an id so they can be managed. Requires clientId 0.
-        core::Result<void> bindManualOrders(bool enabled);
+        core::Result<void> bindManualOrders(bool enabled) const;
 
         // Returns the order id that messages about this exercise will carry.
         core::Result<int> exerciseOptions(const protobuf::Contract &option, ExerciseAction action, int quantity,
-                                          const std::string &account, bool overrideDefault = false);
+                                          const std::string &account, bool overrideDefault = false) const;
 
         bool onRequestError(const protobuf::ErrorMessage &error) override;
 
@@ -120,7 +120,7 @@ namespace orders {
         // These replies carry no request id: one shared entry each.
         static constexpr int kKey = 0;
 
-        core::Result<void> sendOrder(int orderId, const protobuf::Contract &contract, protobuf::Order order);
+        core::Result<void> sendOrder(int orderId, const protobuf::Contract &contract, protobuf::Order order) const;
 
         core::Sent<protobuf::OpenOrder> sendPreview(const protobuf::Contract &contract, protobuf::Order order);
 

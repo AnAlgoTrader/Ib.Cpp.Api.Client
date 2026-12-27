@@ -2,7 +2,6 @@
 // the paper Gateway, lists it and cancels it.
 #include <chrono>
 #include <iostream>
-#include <string_view>
 #include <thread>
 
 #include "IbClient.h"
@@ -58,9 +57,7 @@ int main() {
     } else {
         std::cerr << "preview: " << preview.error().code << " " << preview.error().message << std::endl;
     }
-    if (!place) {
-        return 0;
-    }
+    if constexpr (!place)  return 0;
 
     const auto orderId = client.orders().place(contract, order);
     if (!orderId) {

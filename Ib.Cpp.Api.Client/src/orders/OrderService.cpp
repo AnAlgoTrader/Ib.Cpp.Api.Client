@@ -138,7 +138,7 @@ namespace orders {
     // ---- placing ------------------------------------------------------------------
 
     core::Result<void> OrderService::sendOrder(const int orderId, const protobuf::Contract &contract,
-                                               protobuf::Order order) {
+                                               protobuf::Order order) const {
         // Defaults of the IBKR client that protobuf does not have.
         if (!order.has_transmit()) {
             order.set_transmit(true);
@@ -156,7 +156,7 @@ namespace orders {
         return {};
     }
 
-    core::Result<int> OrderService::place(const protobuf::Contract &contract, const protobuf::Order &order) {
+    core::Result<int> OrderService::place(const protobuf::Contract &contract, const protobuf::Order &order) const {
         if (order.whatif()) {
             return invalid("Use preview() for a what-if order");
         }
@@ -171,14 +171,14 @@ namespace orders {
     }
 
     core::Result<void> OrderService::modify(const int orderId, const protobuf::Contract &contract,
-                                            const protobuf::Order &order) {
+                                            const protobuf::Order &order) const {
         if (order.whatif()) {
             return invalid("Use preview() for a what-if order");
         }
         return sendOrder(orderId, contract, order);
     }
 
-    core::Result<void> OrderService::cancel(const int orderId, const protobuf::OrderCancel &details) {
+    core::Result<void> OrderService::cancel(const int orderId, const protobuf::OrderCancel &details) const {
         protobuf::CancelOrderRequest message;
         message.set_orderid(orderId);
         *message.mutable_ordercancel() = details;
@@ -188,14 +188,14 @@ namespace orders {
         return {};
     }
 
-    core::Result<void> OrderService::cancelAll() {
+    core::Result<void> OrderService::cancelAll() const {
         if (!sender_.send(core::kOutGlobalCancel, protobuf::GlobalCancelRequest{})) {
             return std::unexpected(core::notSent());
         }
         return {};
     }
 
-    core::Result<void> OrderService::bindManualOrders(const bool enabled) {
+    core::Result<void> OrderService::bindManualOrders(const bool enabled) const {
         protobuf::AutoOpenOrdersRequest message;
         message.set_autobind(enabled);
         if (!sender_.send(core::kOutAutoOpenOrders, message)) {
@@ -206,7 +206,7 @@ namespace orders {
 
     core::Result<int> OrderService::exerciseOptions(const protobuf::Contract &option, const ExerciseAction action,
                                                     const int quantity, const std::string &account,
-                                                    const bool overrideDefault) {
+                                                    const bool overrideDefault) const {
         if (quantity <= 0) {
             return invalid("Quantity must be positive");
         }
