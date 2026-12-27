@@ -114,10 +114,10 @@ namespace contracts {
     }
 
     template<typename T>
-    core::Result<T> ContractService::await(core::PendingRequests<T> &pending, const core::Sent<T> &request,
+    core::Result<T> ContractService::await(core::PendingRequests<T> &pending, const core::Sent<T> &sent,
                                            const std::chrono::milliseconds timeout) {
-        core::expire(pending, request, timeout);
-        return request.future.get();
+        core::expire(pending, sent, timeout);
+        return sent.future.get();
     }
 
     // ---- public API -------------------------------------------------------------

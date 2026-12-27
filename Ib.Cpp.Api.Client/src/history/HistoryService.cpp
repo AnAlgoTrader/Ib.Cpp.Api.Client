@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <iostream>
+#include <ranges>
 #include <utility>
 
 #include "CancelHeadTimestamp.pb.h"
@@ -391,7 +392,7 @@ namespace history {
             std::lock_guard lock(subscriptionsMutex_);
             closed.swap(subscriptions_);
         }
-        for (const auto &[reqId, subscription]: closed) {
+        for (const auto &subscription: closed | std::views::values) {
             callObserver([&] { subscription->observer->onError(error); });
         }
     }

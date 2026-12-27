@@ -10,7 +10,7 @@ namespace core {
     template<typename T>
     struct Sent {
         int key;
-        typename PendingRequests<T>::Future future;
+        PendingRequests<T>::Future future;
     };
 
     inline RequestError notSent() {

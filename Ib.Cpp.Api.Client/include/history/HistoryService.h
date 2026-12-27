@@ -38,7 +38,7 @@ namespace history {
         static constexpr std::chrono::milliseconds kDefaultTimeout{60000};
 
         template<typename T>
-        using Future = typename core::PendingRequests<T>::Future;
+        using Future = core::PendingRequests<T>::Future;
 
         HistoryService(core::MessageDispatcher &dispatcher, core::IMessageSender &sender, core::RequestIds &ids);
 
