@@ -25,10 +25,8 @@ namespace {
 
 int main() {
     IbClient client;
+    const ConnectionOptions options;
 
-    ConnectionOptions options;
-    options.port = 4002; // Gateway paper
-    options.clientId = 1;
     if (const auto connected = client.connect(options); !connected) {
         std::cerr << "connect failed: " << connected.error().message << std::endl;
         return 1;

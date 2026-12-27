@@ -46,10 +46,7 @@ int main() {
     const auto observer = std::make_shared<MyObserver>();
     client.session().addObserver(observer);
 
-    ConnectionOptions options;
-    options.host = "127.0.0.1";
-    options.port = 4002;
-    options.clientId = 0;
+    const ConnectionOptions options;
 
     if (const auto result = client.connect(options); !result) {
         std::cerr << "connect failed: " << result.error().code << " " << result.error().message << std::endl;

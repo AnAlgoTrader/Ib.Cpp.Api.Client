@@ -5,7 +5,7 @@
 
 struct ConnectionOptions {
     std::string host = "127.0.0.1";
-    int port = 7497; // TWS paper. TWS live: 7496, Gateway paper: 4002, Gateway live: 4001.
+    int port = 4002; // TWS paper. TWS live: 7496, Gateway paper: 4002, Gateway live: 4001.
     int clientId = 0;
     std::string optionalCapabilities;
     std::string connectOptions;
