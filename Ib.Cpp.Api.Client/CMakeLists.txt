@@ -101,6 +101,8 @@ add_library(ib_client STATIC
     src/core/MessageFramer.cpp
     src/core/SocketTransport.cpp
     src/history/HistoryService.cpp
+    src/marketdata/MarketDataService.cpp
+    src/marketdata/Quote.cpp
     src/news/NewsService.cpp
     src/session/SessionService.cpp
 )
@@ -142,6 +144,10 @@ add_executable(ib_account_test tests/AccountTest.cpp)
 target_link_libraries(ib_account_test PRIVATE ib_client)
 add_test(NAME account COMMAND ib_account_test)
 set_tests_properties(account PROPERTIES TIMEOUT 60)
+add_executable(ib_marketdata_test tests/MarketDataTest.cpp)
+target_link_libraries(ib_marketdata_test PRIVATE ib_client)
+add_test(NAME marketdata COMMAND ib_marketdata_test)
+set_tests_properties(marketdata PROPERTIES TIMEOUT 60)
 endif()
 
 message(STATUS "IBKR proto dir: ${IBKR_PROTO_DIR}")

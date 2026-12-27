@@ -9,6 +9,7 @@
 #include "core/Connection.h"
 #include "core/MessageDispatcher.h"
 #include "history/HistoryService.h"
+#include "marketdata/MarketDataService.h"
 #include "news/NewsService.h"
 #include "session/SessionService.h"
 
@@ -41,6 +42,8 @@ public:
 
     [[nodiscard]] account::AccountService &account() { return account_; }
 
+    [[nodiscard]] marketdata::MarketDataService &marketData() { return marketData_; }
+
 private:
     // Order matters: each member uses the ones declared before it.
     core::MessageDispatcher dispatcher_;
@@ -51,4 +54,5 @@ private:
     history::HistoryService history_;
     news::NewsService news_;
     account::AccountService account_;
+    marketdata::MarketDataService marketData_;
 };

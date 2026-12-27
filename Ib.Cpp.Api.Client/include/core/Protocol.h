@@ -18,6 +18,19 @@ namespace core {
     inline constexpr int kMinCancelHistoricalTicksServerVer = 215;
 
     // Outgoing message ids.
+    inline constexpr int kOutMarketDepth = 10;
+    inline constexpr int kOutCancelMarketDepth = 11;
+    inline constexpr int kOutRealTimeBars = 50;
+    inline constexpr int kOutCancelRealTimeBars = 51;
+    inline constexpr int kOutCalcImpliedVolatility = 54;
+    inline constexpr int kOutCalcOptionPrice = 55;
+    inline constexpr int kOutCancelCalcImpliedVolatility = 56;
+    inline constexpr int kOutCancelCalcOptionPrice = 57;
+    inline constexpr int kOutMarketDataType = 59;
+    inline constexpr int kOutMarketDepthExchanges = 82;
+    inline constexpr int kOutSmartComponents = 83;
+    inline constexpr int kOutTickByTick = 97;
+    inline constexpr int kOutCancelTickByTick = 98;
     inline constexpr int kOutAccountData = 6;
     inline constexpr int kOutPositions = 61;
     inline constexpr int kOutAccountSummary = 62;
@@ -93,6 +106,22 @@ namespace core {
     inline constexpr int kInAccountUpdateMultiEnd = 74;
     inline constexpr int kInPnL = 94;
     inline constexpr int kInPnLSingle = 95;
+    inline constexpr int kInTickPrice = 1;
+    inline constexpr int kInTickSize = 2;
+    inline constexpr int kInMarketDepth = 12;
+    inline constexpr int kInMarketDepthL2 = 13;
+    inline constexpr int kInTickOptionComputation = 21;
+    inline constexpr int kInTickGeneric = 45;
+    inline constexpr int kInTickString = 46;
+    inline constexpr int kInRealTimeBar = 50;
+    inline constexpr int kInTickSnapshotEnd = 57;
+    inline constexpr int kInMarketDataType = 58;
+    inline constexpr int kInMarketDepthExchanges = 80;
+    inline constexpr int kInTickReqParams = 81;
+    inline constexpr int kInSmartComponents = 82;
+    inline constexpr int kInRerouteMarketData = 91;
+    inline constexpr int kInRerouteMarketDepth = 92;
+    inline constexpr int kInTickByTick = 99;
 
     // Local/TWS error codes used when reporting errors as protobuf::ErrorMessage.
     inline constexpr int kErrAlreadyConnected = 501;

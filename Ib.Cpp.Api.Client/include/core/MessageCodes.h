@@ -39,6 +39,8 @@ namespace core {
             // Sent with a request id, but the request still goes ahead.
             case 10090: // Part of the market data is not subscribed; the rest still arrives
             case 10167: // Showing delayed market data instead
+            case 317:   // Market depth reset: empty the book, updates continue
+            case 2152:  // Some depth exchanges need more subscriptions
             case 2174:  // Date-time given without a time zone
             case 2176:  // Fractional sizes trimmed for this API version
                 return MessageSeverity::Warning;
