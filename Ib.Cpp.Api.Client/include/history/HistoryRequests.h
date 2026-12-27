@@ -12,14 +12,14 @@ namespace history {
         std::string duration = "1 D";   // S, D, W, M or Y
         std::string barSize = "1 hour"; // "1 secs" ... "1 month"
         std::string whatToShow = "TRADES";
-        bool useRth = true;             // regular trading hours only
+        bool useRth = false;            // true = regular trading hours only
         int formatDate = 1;             // 1 = text dates, 2 = epoch seconds
     };
 
     struct HeadTimestampRequest {
         protobuf::Contract contract;
         std::string whatToShow = "TRADES";
-        bool useRth = true;
+        bool useRth = false;
         int formatDate = 1;
     };
 
@@ -29,14 +29,14 @@ namespace history {
         std::string startDateTime;
         std::string endDateTime;
         int numberOfTicks = 1000; // TWS maximum
-        bool useRth = true;
+        bool useRth = false;
         bool ignoreSize = false;  // bid/ask only: skip size-only changes
     };
 
     struct HistogramRequest {
         protobuf::Contract contract;
         std::string timePeriod = "1 week";
-        bool useRth = true;
+        bool useRth = false;
     };
 
     // Trading sessions of a contract.
@@ -44,6 +44,6 @@ namespace history {
         protobuf::Contract contract;
         std::string endDateTime; // empty = now
         std::string duration = "1 M";
-        bool useRth = true;
+        bool useRth = false;
     };
 }

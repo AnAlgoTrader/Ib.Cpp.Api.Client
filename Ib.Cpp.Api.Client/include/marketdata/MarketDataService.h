@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -71,7 +70,7 @@ namespace marketdata {
         // 5-second bars. whatToShow: TRADES, MIDPOINT, BID or ASK.
         core::Result<int> subscribeRealTimeBars(const protobuf::Contract &contract,
                                                 std::shared_ptr<RealTimeBarObserver> observer,
-                                                const std::string &whatToShow = "TRADES", bool useRth = true);
+                                                const std::string &whatToShow = "TRADES", bool useRth = false);
 
         void unsubscribeRealTimeBars(int subscriptionId);
 
