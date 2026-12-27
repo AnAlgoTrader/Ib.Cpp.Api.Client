@@ -41,7 +41,7 @@ namespace marketdata {
         MarketDataService(core::MessageDispatcher &dispatcher, core::IMessageSender &sender, core::RequestIds &ids);
 
         // Applies to later quote requests. Lasts for the connection.
-        core::Result<void> setDataType(DataType type);
+        core::Result<void> setDataType(DataType type) const;
 
         // ---- quotes ----
         // A one-off quote. It can take up to 11 seconds.

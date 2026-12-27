@@ -17,7 +17,7 @@ namespace marketdata {
     }
 
     void Quote::apply(const protobuf::TickPrice &tick) {
-        std::optional<double> *price = nullptr;
+        std::optional<double> *price;
         std::string *size = nullptr;
         switch (tick.ticktype()) {
             case Bid: case DelayedBid: price = &bid; size = &bidSize; break;
@@ -42,7 +42,7 @@ namespace marketdata {
     }
 
     void Quote::apply(const protobuf::TickSize &tick) {
-        std::string *size = nullptr;
+        std::string *size;
         switch (tick.ticktype()) {
             case BidSize: case DelayedBidSize: size = &bidSize; break;
             case AskSize: case DelayedAskSize: size = &askSize; break;

@@ -254,7 +254,7 @@ namespace marketdata {
 
     // ---- public API ---------------------------------------------------------------
 
-    core::Result<void> MarketDataService::setDataType(const DataType type) {
+    core::Result<void> MarketDataService::setDataType(const DataType type) const {
         protobuf::MarketDataTypeRequest message;
         message.set_marketdatatype(static_cast<int>(type));
         if (!sender_.send(core::kOutMarketDataType, message)) {
