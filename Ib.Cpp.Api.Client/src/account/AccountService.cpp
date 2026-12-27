@@ -259,18 +259,18 @@ namespace account {
         return {.key = reqId, .future = future};
     }
 
-    bool AccountService::sendPortfolioRequest(const bool subscribe, const std::string &account) {
+    bool AccountService::sendPortfolioRequest(const bool subscribe, const std::string &account) const {
         protobuf::AccountDataRequest message;
         message.set_subscribe(subscribe);
         message.set_acctcode(account);
         return sender_.send(core::kOutAccountData, message);
     }
 
-    bool AccountService::sendPositionsRequest() {
+    bool AccountService::sendPositionsRequest() const {
         return sender_.send(core::kOutPositions, protobuf::PositionsRequest{});
     }
 
-    void AccountService::sendCancelPositions() {
+    void AccountService::sendCancelPositions() const {
         sender_.send(core::kOutCancelPositions, protobuf::CancelPositions{});
     }
 
