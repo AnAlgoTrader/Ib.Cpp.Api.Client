@@ -31,6 +31,7 @@ namespace core {
             // Non-fatal connectivity/system messages that may require action.
             case 1101:  // Connectivity restored - data lost (resubmit subscriptions)
             case 1300:  // TWS socket port has been reset, connection will be dropped
+            case 2100:  // API client has been unsubscribed from account data
             case 2103:  // Market data farm connection is broken
             case 2105:  // Historical data farm connection is broken
             case 2110:  // Connectivity between TWS and server is broken, will be restored

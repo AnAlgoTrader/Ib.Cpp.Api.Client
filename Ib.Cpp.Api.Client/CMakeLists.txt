@@ -94,6 +94,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(ib_client STATIC
     src/IbClient.cpp
+    src/account/AccountService.cpp
     src/contracts/ContractService.cpp
     src/core/Connection.cpp
     src/core/MessageDispatcher.cpp
@@ -122,6 +123,8 @@ add_executable(ib_history_example examples/HistoryExample.cpp)
 target_link_libraries(ib_history_example PRIVATE ib_client)
 add_executable(ib_news_example examples/NewsExample.cpp)
 target_link_libraries(ib_news_example PRIVATE ib_client)
+add_executable(ib_account_example examples/AccountExample.cpp)
+target_link_libraries(ib_account_example PRIVATE ib_client)
 
 # Tests (run with: ctest --test-dir <build dir>)
 include(CTest)
@@ -142,6 +145,10 @@ add_executable(ib_news_test tests/NewsTest.cpp)
 target_link_libraries(ib_news_test PRIVATE ib_client)
 add_test(NAME news COMMAND ib_news_test)
 set_tests_properties(news PROPERTIES TIMEOUT 60)
+add_executable(ib_account_test tests/AccountTest.cpp)
+target_link_libraries(ib_account_test PRIVATE ib_client)
+add_test(NAME account COMMAND ib_account_test)
+set_tests_properties(account PROPERTIES TIMEOUT 60)
 endif()
 
 message(STATUS "IBKR proto dir: ${IBKR_PROTO_DIR}")

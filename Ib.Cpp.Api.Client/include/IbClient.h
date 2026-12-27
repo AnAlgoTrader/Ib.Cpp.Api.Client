@@ -2,6 +2,7 @@
 
 #include <expected>
 
+#include "account/AccountService.h"
 #include "ConnectError.h"
 #include "ConnectionOptions.h"
 #include "contracts/ContractService.h"
@@ -38,6 +39,8 @@ public:
 
     [[nodiscard]] news::NewsService &news() { return news_; }
 
+    [[nodiscard]] account::AccountService &account() { return account_; }
+
 private:
     // Order matters: each member uses the ones declared before it.
     core::MessageDispatcher dispatcher_;
@@ -47,4 +50,5 @@ private:
     contracts::ContractService contracts_;
     history::HistoryService history_;
     news::NewsService news_;
+    account::AccountService account_;
 };

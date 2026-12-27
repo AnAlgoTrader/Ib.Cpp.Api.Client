@@ -26,6 +26,11 @@ namespace core {
             return {it->second.future, inserted};
         }
 
+        [[nodiscard]] bool contains(const int key) {
+            std::lock_guard lock(mutex_);
+            return entries_.contains(key);
+        }
+
         template<typename Func>
         void update(const int key, Func &&func) {
             std::lock_guard lock(mutex_);

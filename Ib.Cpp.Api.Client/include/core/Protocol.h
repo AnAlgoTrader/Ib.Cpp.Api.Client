@@ -18,6 +18,19 @@ namespace core {
     inline constexpr int kMinCancelHistoricalTicksServerVer = 215;
 
     // Outgoing message ids.
+    inline constexpr int kOutAccountData = 6;
+    inline constexpr int kOutPositions = 61;
+    inline constexpr int kOutAccountSummary = 62;
+    inline constexpr int kOutCancelAccountSummary = 63;
+    inline constexpr int kOutCancelPositions = 64;
+    inline constexpr int kOutPositionsMulti = 74;
+    inline constexpr int kOutCancelPositionsMulti = 75;
+    inline constexpr int kOutAccountUpdatesMulti = 76;
+    inline constexpr int kOutCancelAccountUpdatesMulti = 77;
+    inline constexpr int kOutPnL = 92;
+    inline constexpr int kOutCancelPnL = 93;
+    inline constexpr int kOutPnLSingle = 94;
+    inline constexpr int kOutCancelPnLSingle = 95;
     inline constexpr int kOutMarketData = 1;
     inline constexpr int kOutCancelMarketData = 2;
     inline constexpr int kOutNewsBulletins = 12;
@@ -66,6 +79,20 @@ namespace core {
     inline constexpr int kInNewsProviders = 85;
     inline constexpr int kInHistoricalNews = 86;
     inline constexpr int kInHistoricalNewsEnd = 87;
+    inline constexpr int kInAccountValue = 6;
+    inline constexpr int kInPortfolioValue = 7;
+    inline constexpr int kInAccountUpdateTime = 8;
+    inline constexpr int kInAccountDataEnd = 54;
+    inline constexpr int kInPosition = 61;
+    inline constexpr int kInPositionEnd = 62;
+    inline constexpr int kInAccountSummary = 63;
+    inline constexpr int kInAccountSummaryEnd = 64;
+    inline constexpr int kInPositionMulti = 71;
+    inline constexpr int kInPositionMultiEnd = 72;
+    inline constexpr int kInAccountUpdateMulti = 73;
+    inline constexpr int kInAccountUpdateMultiEnd = 74;
+    inline constexpr int kInPnL = 94;
+    inline constexpr int kInPnLSingle = 95;
 
     // Local/TWS error codes used when reporting errors as protobuf::ErrorMessage.
     inline constexpr int kErrAlreadyConnected = 501;
