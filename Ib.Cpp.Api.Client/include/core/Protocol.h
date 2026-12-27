@@ -18,6 +18,13 @@ namespace core {
     inline constexpr int kMinCancelHistoricalTicksServerVer = 215;
 
     // Outgoing message ids.
+    inline constexpr int kOutMarketData = 1;
+    inline constexpr int kOutCancelMarketData = 2;
+    inline constexpr int kOutNewsBulletins = 12;
+    inline constexpr int kOutCancelNewsBulletins = 13;
+    inline constexpr int kOutNewsArticle = 84;
+    inline constexpr int kOutNewsProviders = 85;
+    inline constexpr int kOutHistoricalNews = 86;
     inline constexpr int kOutHistoricalData = 20;
     inline constexpr int kOutCancelHistoricalData = 25;
     inline constexpr int kOutHeadTimestamp = 87;
@@ -53,6 +60,12 @@ namespace core {
     inline constexpr int kInHistoricalTicksLast = 98;
     inline constexpr int kInHistoricalSchedule = 106;
     inline constexpr int kInHistoricalDataEnd = 108;
+    inline constexpr int kInNewsBulletin = 14;
+    inline constexpr int kInNewsArticle = 83;
+    inline constexpr int kInTickNews = 84;
+    inline constexpr int kInNewsProviders = 85;
+    inline constexpr int kInHistoricalNews = 86;
+    inline constexpr int kInHistoricalNewsEnd = 87;
 
     // Local/TWS error codes used when reporting errors as protobuf::ErrorMessage.
     inline constexpr int kErrAlreadyConnected = 501;

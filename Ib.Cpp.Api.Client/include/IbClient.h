@@ -8,6 +8,7 @@
 #include "core/Connection.h"
 #include "core/MessageDispatcher.h"
 #include "history/HistoryService.h"
+#include "news/NewsService.h"
 #include "session/SessionService.h"
 
 // Composition root: wires the connection to the domain services and exposes them.
@@ -35,6 +36,8 @@ public:
 
     [[nodiscard]] history::HistoryService &history() { return history_; }
 
+    [[nodiscard]] news::NewsService &news() { return news_; }
+
 private:
     // Order matters: each member uses the ones declared before it.
     core::MessageDispatcher dispatcher_;
@@ -43,4 +46,5 @@ private:
     core::RequestIds requestIds_;
     contracts::ContractService contracts_;
     history::HistoryService history_;
+    news::NewsService news_;
 };

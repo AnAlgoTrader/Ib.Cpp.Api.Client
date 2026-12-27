@@ -1,7 +1,5 @@
 #include "history/HistoryService.h"
 
-#include <exception>
-#include <iostream>
 #include <ranges>
 #include <utility>
 
@@ -23,6 +21,7 @@
 #include "HistoricalTicksRequest.pb.h"
 
 #include "core/Protocol.h"
+#include "core/SafeCall.h"
 
 namespace history {
     namespace {
@@ -38,18 +37,6 @@ namespace history {
             message.set_userth(request.useRth);
             message.set_formatdate(request.formatDate);
             return message;
-        }
-
-        // An exception must not escape into the reader thread.
-        template<typename Func>
-        void callObserver(Func &&func) {
-            try {
-                func();
-            } catch (const std::exception &e) {
-                std::cerr << "[ib_client] observer threw: " << e.what() << std::endl;
-            } catch (...) {
-                std::cerr << "[ib_client] observer threw an unknown exception" << std::endl;
-            }
         }
     }
 
@@ -81,7 +68,7 @@ namespace history {
                 if (const auto subscription = findSubscription(msg.reqid())) {
                     if (!std::exchange(subscription->delivered, true)) {
                         finish(subscription->history);
-                        callObserver([&] { subscription->observer->onHistory(subscription->history); });
+                        core::safeCall([&] { subscription->observer->onHistory(subscription->history); });
                         subscription->history = {};
                     }
                 } else {
@@ -92,7 +79,7 @@ namespace history {
         dispatcher.on<protobuf::HistoricalDataUpdate>(
             core::kInHistoricalDataUpdate, [this](const protobuf::HistoricalDataUpdate &msg) {
                 if (const auto subscription = findSubscription(msg.reqid()); subscription && msg.has_historicaldatabar()) {
-                    callObserver([&] { subscription->observer->onBarUpdate(msg.historicaldatabar()); });
+                    core::safeCall([&] { subscription->observer->onBarUpdate(msg.historicaldatabar()); });
                 }
             });
 
@@ -365,7 +352,7 @@ namespace history {
     bool HistoryService::onRequestError(const protobuf::ErrorMessage &error) {
         const core::RequestError requestError{.code = error.errorcode(), .message = error.errormsg()};
         if (const auto subscription = takeSubscription(error.id())) {
-            callObserver([&] { subscription->observer->onError(requestError); });
+            core::safeCall([&] { subscription->observer->onError(requestError); });
             return true;
         }
         return bars_.fail(error.id(), requestError) ||
@@ -393,7 +380,7 @@ namespace history {
             closed.swap(subscriptions_);
         }
         for (const auto &subscription: closed | std::views::values) {
-            callObserver([&] { subscription->observer->onError(error); });
+            core::safeCall([&] { subscription->observer->onError(error); });
         }
     }
 }

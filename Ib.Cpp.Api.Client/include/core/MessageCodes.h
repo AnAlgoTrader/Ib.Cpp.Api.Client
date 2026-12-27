@@ -36,6 +36,8 @@ namespace core {
             case 2110:  // Connectivity between TWS and server is broken, will be restored
             case 2157:  // Sec-def data farm connection is broken
             // Sent with a request id, but the request still goes ahead.
+            case 10090: // Part of the market data is not subscribed; the rest still arrives
+            case 10167: // Showing delayed market data instead
             case 2174:  // Date-time given without a time zone
             case 2176:  // Fractional sizes trimmed for this API version
                 return MessageSeverity::Warning;

@@ -100,6 +100,7 @@ add_library(ib_client STATIC
     src/core/MessageFramer.cpp
     src/core/SocketTransport.cpp
     src/history/HistoryService.cpp
+    src/news/NewsService.cpp
     src/session/SessionService.cpp
 )
 add_library(Ib.Cpp.Api.Client::client ALIAS ib_client)
@@ -119,6 +120,8 @@ add_executable(ib_contract_example examples/ContractExample.cpp)
 target_link_libraries(ib_contract_example PRIVATE ib_client)
 add_executable(ib_history_example examples/HistoryExample.cpp)
 target_link_libraries(ib_history_example PRIVATE ib_client)
+add_executable(ib_news_example examples/NewsExample.cpp)
+target_link_libraries(ib_news_example PRIVATE ib_client)
 
 # Tests (run with: ctest --test-dir <build dir>)
 include(CTest)
@@ -135,6 +138,10 @@ add_executable(ib_history_test tests/HistoryTest.cpp)
 target_link_libraries(ib_history_test PRIVATE ib_client)
 add_test(NAME history COMMAND ib_history_test)
 set_tests_properties(history PROPERTIES TIMEOUT 60)
+add_executable(ib_news_test tests/NewsTest.cpp)
+target_link_libraries(ib_news_test PRIVATE ib_client)
+add_test(NAME news COMMAND ib_news_test)
+set_tests_properties(news PROPERTIES TIMEOUT 60)
 endif()
 
 message(STATUS "IBKR proto dir: ${IBKR_PROTO_DIR}")
