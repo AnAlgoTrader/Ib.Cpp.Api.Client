@@ -1,6 +1,6 @@
 # Ib.Cpp.Api.Client.Examples
 
-Small example programs that consume the library as an external project would (`add_subdirectory` + link to `Ib.Cpp.Api.Client::client`).
+Small example programs that consume the library as an external project would (`FetchContent` from GitHub + link to `Ib.Cpp.Api.Client::client`).
 
 ## Examples
 

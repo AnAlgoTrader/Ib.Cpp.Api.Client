@@ -4,11 +4,17 @@ project(Ib.Cpp.Api.Client.Examples LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# The library is consumed the way any external project would: add it, then link to
-# Ib.Cpp.Api.Client::client. Point IB_CLIENT_DIR elsewhere if it lives somewhere else.
-set(IB_CLIENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Ib.Cpp.Api.Client"
-        CACHE PATH "Path to the Ib.Cpp.Api.Client library")
-add_subdirectory("${IB_CLIENT_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/Ib.Cpp.Api.Client")
+# The library is consumed the way any external project would: fetch it from GitHub, then
+# link to Ib.Cpp.Api.Client::client. To build against a local checkout instead, configure
+# with -DFETCHCONTENT_SOURCE_DIR_IB_CLIENT=<path to the repository root>.
+include(FetchContent)
+FetchContent_Declare(ib_client
+        GIT_REPOSITORY https://github.com/AnAlgoTrader/Ib.Cpp.Api.Client.git
+        GIT_TAG main
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR Ib.Cpp.Api.Client
+)
+FetchContent_MakeAvailable(ib_client)
 
 function(add_example name source)
     add_executable(${name} ${source})

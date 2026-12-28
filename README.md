@@ -29,7 +29,7 @@ cmake -S Ib.Cpp.Api.Client -B build
 cmake --build build
 ```
 
-Build the examples (they consume the library via `add_subdirectory`):
+Build the examples (they fetch the library from GitHub with `FetchContent`; add `-DFETCHCONTENT_SOURCE_DIR_IB_CLIENT="$PWD"` to build against your local checkout):
 
 ```bash
 cmake -S Ib.Cpp.Api.Client.Examples -B build-examples
