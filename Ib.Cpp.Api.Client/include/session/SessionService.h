@@ -101,7 +101,7 @@ namespace session {
         core::Result<protobuf::SoftDollarTiers> softDollarTiers(std::chrono::milliseconds timeout = kDefaultTimeout);
 
         // ---- server log. Only sends: TWS does not reply. ----
-        core::Result<void> setServerLogLevel(ServerLogLevel level);
+        core::Result<void> setServerLogLevel(ServerLogLevel level) const;
 
         // Blocks until the first nextValidId, a close, or the timeout.
         std::expected<void, ConnectError> waitUntilReady(std::chrono::milliseconds timeout);

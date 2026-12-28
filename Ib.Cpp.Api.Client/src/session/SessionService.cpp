@@ -199,7 +199,7 @@ namespace session {
         return await(softDollarTiers_, sendSoftDollarTiers(), timeout);
     }
 
-    core::Result<void> SessionService::setServerLogLevel(const ServerLogLevel level) {
+    core::Result<void> SessionService::setServerLogLevel(const ServerLogLevel level) const {
         protobuf::SetServerLogLevelRequest message;
         message.set_loglevel(static_cast<int>(level));
         if (sender_ == nullptr || !sender_->send(core::kOutSetServerLogLevel, message)) {
