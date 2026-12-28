@@ -1,8 +1,14 @@
 #include "session/SessionService.h"
 
+#include "CurrentTimeInMillisRequest.pb.h"
+#include "CurrentTimeRequest.pb.h"
+#include "FamilyCodesRequest.pb.h"
 #include "IdsRequest.pb.h"
+#include "ManagedAccountsRequest.pb.h"
+#include "SetServerLogLevelRequest.pb.h"
+#include "SoftDollarTiersRequest.pb.h"
+#include "UserInfoRequest.pb.h"
 
-#include "core/Await.h"
 #include "core/MessageCodes.h"
 #include "core/Protocol.h"
 
@@ -21,8 +27,11 @@ namespace session {
         });
         dispatcher.on<protobuf::ManagedAccounts>(
             core::kInManagedAccounts, [this](const protobuf::ManagedAccounts &msg) {
+                accounts_.update(kKey, [&](protobuf::ManagedAccounts &value) { value = msg; });
+                accounts_.complete(kKey);
                 observers_.notify([&](observers::ConnectionObserver &o) { o.onManagedAccounts(msg); });
             });
+        registerQueryHandlers(dispatcher);
         dispatcher.on<protobuf::ErrorMessage>(core::kInErrorMsg, [this](const protobuf::ErrorMessage &msg) {
             onErrorMessage(msg);
         });
@@ -44,8 +53,159 @@ namespace session {
         orderListener_ = &listener;
     }
 
-    void SessionService::setSender(core::IMessageSender &sender) {
+    void SessionService::setSender(core::IMessageSender &sender, core::RequestIds &ids) {
         sender_ = &sender;
+        ids_ = &ids;
+    }
+
+    // ---- queries ------------------------------------------------------------------
+
+    void SessionService::registerQueryHandlers(core::MessageDispatcher &dispatcher) {
+        dispatcher.on<protobuf::CurrentTime>(core::kInCurrentTime, [this](const protobuf::CurrentTime &msg) {
+            times_.update(kKey, [&](protobuf::CurrentTime &value) { value = msg; });
+            times_.complete(kKey);
+        });
+        dispatcher.on<protobuf::CurrentTimeInMillis>(
+            core::kInCurrentTimeInMillis, [this](const protobuf::CurrentTimeInMillis &msg) {
+                millisTimes_.update(kKey, [&](protobuf::CurrentTimeInMillis &value) { value = msg; });
+                millisTimes_.complete(kKey);
+            });
+        dispatcher.on<protobuf::FamilyCodes>(core::kInFamilyCodes, [this](const protobuf::FamilyCodes &msg) {
+            familyCodes_.update(kKey, [&](protobuf::FamilyCodes &value) { value = msg; });
+            familyCodes_.complete(kKey);
+        });
+        dispatcher.on<protobuf::UserInfo>(core::kInUserInfo, [this](const protobuf::UserInfo &msg) {
+            userInfos_.update(msg.reqid(), [&](protobuf::UserInfo &value) { value = msg; });
+            userInfos_.complete(msg.reqid());
+        });
+        dispatcher.on<protobuf::SoftDollarTiers>(
+            core::kInSoftDollarTiers, [this](const protobuf::SoftDollarTiers &msg) {
+                softDollarTiers_.update(msg.reqid(), [&](protobuf::SoftDollarTiers &value) { value = msg; });
+                softDollarTiers_.complete(msg.reqid());
+            });
+    }
+
+    // The entry is registered before sending, so a fast reply cannot be missed.
+    template<typename T>
+    core::Sent<T> SessionService::send(core::PendingRequests<T> &pending, const int key, const int msgId,
+                                       const google::protobuf::MessageLite &message) {
+        auto [future, added] = pending.add(key);
+        if (added && (sender_ == nullptr || !sender_->send(msgId, message))) {
+            pending.fail(key, core::notSent());
+        }
+        return {.key = key, .future = future};
+    }
+
+    template<typename T>
+    core::Result<T> SessionService::await(core::PendingRequests<T> &pending, const core::Sent<T> &sent,
+                                          const std::chrono::milliseconds timeout) {
+        core::expire(pending, sent, timeout); // TWS has no cancel for these
+        return sent.future.get();
+    }
+
+    core::Sent<protobuf::CurrentTime> SessionService::sendCurrentTime() {
+        return send(times_, kKey, core::kOutCurrentTime, protobuf::CurrentTimeRequest{});
+    }
+
+    core::Sent<protobuf::CurrentTimeInMillis> SessionService::sendCurrentTimeInMillis() {
+        return send(millisTimes_, kKey, core::kOutCurrentTimeInMillis, protobuf::CurrentTimeInMillisRequest{});
+    }
+
+    core::Sent<protobuf::ManagedAccounts> SessionService::sendManagedAccounts() {
+        return send(accounts_, kKey, core::kOutManagedAccounts, protobuf::ManagedAccountsRequest{});
+    }
+
+    core::Sent<protobuf::FamilyCodes> SessionService::sendFamilyCodes() {
+        return send(familyCodes_, kKey, core::kOutFamilyCodes, protobuf::FamilyCodesRequest{});
+    }
+
+    core::Sent<protobuf::UserInfo> SessionService::sendUserInfo() {
+        const int reqId = ids_ != nullptr ? ids_->next() : core::kFirstRequestId;
+        protobuf::UserInfoRequest message;
+        message.set_reqid(reqId);
+        return send(userInfos_, reqId, core::kOutUserInfo, message);
+    }
+
+    core::Sent<protobuf::SoftDollarTiers> SessionService::sendSoftDollarTiers() {
+        const int reqId = ids_ != nullptr ? ids_->next() : core::kFirstRequestId;
+        protobuf::SoftDollarTiersRequest message;
+        message.set_reqid(reqId);
+        return send(softDollarTiers_, reqId, core::kOutSoftDollarTiers, message);
+    }
+
+    SessionService::Future<protobuf::CurrentTime> SessionService::requestCurrentTime() {
+        return sendCurrentTime().future;
+    }
+
+    core::Result<protobuf::CurrentTime> SessionService::currentTime(const std::chrono::milliseconds timeout) {
+        if (sender_ != nullptr && sender_->onReaderThread()) {
+            return core::calledFromCallback();
+        }
+        return await(times_, sendCurrentTime(), timeout);
+    }
+
+    SessionService::Future<protobuf::CurrentTimeInMillis> SessionService::requestCurrentTimeInMillis() {
+        return sendCurrentTimeInMillis().future;
+    }
+
+    core::Result<protobuf::CurrentTimeInMillis> SessionService::currentTimeInMillis(const std::chrono::milliseconds timeout) {
+        if (sender_ != nullptr && sender_->onReaderThread()) {
+            return core::calledFromCallback();
+        }
+        return await(millisTimes_, sendCurrentTimeInMillis(), timeout);
+    }
+
+    SessionService::Future<protobuf::ManagedAccounts> SessionService::requestManagedAccounts() {
+        return sendManagedAccounts().future;
+    }
+
+    core::Result<protobuf::ManagedAccounts> SessionService::managedAccounts(const std::chrono::milliseconds timeout) {
+        if (sender_ != nullptr && sender_->onReaderThread()) {
+            return core::calledFromCallback();
+        }
+        return await(accounts_, sendManagedAccounts(), timeout);
+    }
+
+    SessionService::Future<protobuf::UserInfo> SessionService::requestUserInfo() {
+        return sendUserInfo().future;
+    }
+
+    core::Result<protobuf::UserInfo> SessionService::userInfo(const std::chrono::milliseconds timeout) {
+        if (sender_ != nullptr && sender_->onReaderThread()) {
+            return core::calledFromCallback();
+        }
+        return await(userInfos_, sendUserInfo(), timeout);
+    }
+
+    SessionService::Future<protobuf::FamilyCodes> SessionService::requestFamilyCodes() {
+        return sendFamilyCodes().future;
+    }
+
+    core::Result<protobuf::FamilyCodes> SessionService::familyCodes(const std::chrono::milliseconds timeout) {
+        if (sender_ != nullptr && sender_->onReaderThread()) {
+            return core::calledFromCallback();
+        }
+        return await(familyCodes_, sendFamilyCodes(), timeout);
+    }
+
+    SessionService::Future<protobuf::SoftDollarTiers> SessionService::requestSoftDollarTiers() {
+        return sendSoftDollarTiers().future;
+    }
+
+    core::Result<protobuf::SoftDollarTiers> SessionService::softDollarTiers(const std::chrono::milliseconds timeout) {
+        if (sender_ != nullptr && sender_->onReaderThread()) {
+            return core::calledFromCallback();
+        }
+        return await(softDollarTiers_, sendSoftDollarTiers(), timeout);
+    }
+
+    core::Result<void> SessionService::setServerLogLevel(const ServerLogLevel level) {
+        protobuf::SetServerLogLevelRequest message;
+        message.set_loglevel(static_cast<int>(level));
+        if (sender_ == nullptr || !sender_->send(core::kOutSetServerLogLevel, message)) {
+            return std::unexpected(core::notSent());
+        }
+        return {};
     }
 
     std::shared_future<core::Result<int> > SessionService::requestNextOrderId() {
@@ -134,6 +294,10 @@ namespace session {
             case core::MessageSeverity::Error: {
                 // An error for a pending request goes to its caller, not to onError.
                 if (msg.id() >= core::kFirstRequestId) {
+                    const core::RequestError error{.code = msg.errorcode(), .message = msg.errormsg()};
+                    if (userInfos_.fail(msg.id(), error) || softDollarTiers_.fail(msg.id(), error)) {
+                        return;
+                    }
                     for (auto *owner: requestOwners_) {
                         if (owner->onRequestError(msg)) {
                             return;
@@ -172,6 +336,13 @@ namespace session {
             }
             idRequests_.clear();
         }
+        const auto error = core::disconnected();
+        times_.failAll(error);
+        millisTimes_.failAll(error);
+        accounts_.failAll(error);
+        familyCodes_.failAll(error);
+        userInfos_.failAll(error);
+        softDollarTiers_.failAll(error);
         for (auto *owner: requestOwners_) {
             owner->onDisconnected();
         }

@@ -20,6 +20,13 @@ namespace core {
     // Outgoing message ids.
     inline constexpr int kOutPlaceOrder = 3;
     inline constexpr int kOutReqIds = 8;
+    inline constexpr int kOutSetServerLogLevel = 14;
+    inline constexpr int kOutManagedAccounts = 17;
+    inline constexpr int kOutCurrentTime = 49;
+    inline constexpr int kOutSoftDollarTiers = 79;
+    inline constexpr int kOutFamilyCodes = 80;
+    inline constexpr int kOutUserInfo = 104;
+    inline constexpr int kOutCurrentTimeInMillis = 105;
     inline constexpr int kOutCancelOrder = 4;
     inline constexpr int kOutOpenOrders = 5;
     inline constexpr int kOutExecutions = 7;
@@ -81,6 +88,11 @@ namespace core {
     inline constexpr int kInNextValidId = 9;
     inline constexpr int kInContractData = 10;
     inline constexpr int kInManagedAccounts = 15;
+    inline constexpr int kInCurrentTime = 49;
+    inline constexpr int kInSoftDollarTiers = 77;
+    inline constexpr int kInFamilyCodes = 78;
+    inline constexpr int kInUserInfo = 107;
+    inline constexpr int kInCurrentTimeInMillis = 109;
     inline constexpr int kInBondContractData = 18;
     inline constexpr int kInContractDataEnd = 52;
     inline constexpr int kInSecDefOptParameter = 75;
