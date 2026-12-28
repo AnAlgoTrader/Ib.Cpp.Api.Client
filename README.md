@@ -1,6 +1,6 @@
 # Ib.Cpp.Api.Client
 
-Personal C++23 rewrite of the Interactive Brokers (IBKR) TWS/Gateway API, using the protobuf wire protocol.
+C++23 rewrite of the Interactive Brokers (IBKR) TWS/Gateway API, using the protobuf wire protocol.
 
 This repository is split into three parts:
 
