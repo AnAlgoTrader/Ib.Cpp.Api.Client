@@ -21,6 +21,9 @@ namespace core {
     inline constexpr int kOutPlaceOrder = 3;
     inline constexpr int kOutReqIds = 8;
     inline constexpr int kOutSetServerLogLevel = 14;
+    inline constexpr int kOutScannerSubscription = 22;
+    inline constexpr int kOutCancelScannerSubscription = 23;
+    inline constexpr int kOutScannerParameters = 24;
     inline constexpr int kOutManagedAccounts = 17;
     inline constexpr int kOutCurrentTime = 49;
     inline constexpr int kOutSoftDollarTiers = 79;
@@ -88,6 +91,8 @@ namespace core {
     inline constexpr int kInNextValidId = 9;
     inline constexpr int kInContractData = 10;
     inline constexpr int kInManagedAccounts = 15;
+    inline constexpr int kInScannerParameters = 19;
+    inline constexpr int kInScannerData = 20;
     inline constexpr int kInCurrentTime = 49;
     inline constexpr int kInSoftDollarTiers = 77;
     inline constexpr int kInFamilyCodes = 78;

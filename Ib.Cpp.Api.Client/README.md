@@ -4,7 +4,7 @@ The rewritten IBKR client library. It builds a static library target named `ib_c
 
 ## Layout
 
-- `include/` – public headers. `IbClient.h` is the main entry point; the rest is grouped by domain (`core`, `session`, `contracts`, `marketdata`, `history`, `news`, `account`, `orders`, `observers`).
+- `include/` – public headers. `IbClient.h` is the main entry point; the rest is grouped by domain (`core`, `session`, `contracts`, `marketdata`, `history`, `news`, `account`, `orders`, `scanner`, `observers`).
 - `src/` – implementations, mirroring the include domains.
 - `tests/` – tests run against an in-process fake TWS (`FakeTws.h`), no real TWS/account/network required.
 

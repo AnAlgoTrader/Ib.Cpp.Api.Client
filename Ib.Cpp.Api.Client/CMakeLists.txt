@@ -105,6 +105,7 @@ add_library(ib_client STATIC
     src/marketdata/Quote.cpp
     src/news/NewsService.cpp
     src/orders/OrderService.cpp
+    src/scanner/ScannerService.cpp
     src/session/SessionService.cpp
 )
 add_library(Ib.Cpp.Api.Client::client ALIAS ib_client)
@@ -133,6 +134,10 @@ add_executable(ib_session_test tests/SessionTest.cpp)
 target_link_libraries(ib_session_test PRIVATE ib_client)
 add_test(NAME session COMMAND ib_session_test)
 set_tests_properties(session PROPERTIES TIMEOUT 60)
+add_executable(ib_scanner_test tests/ScannerTest.cpp)
+target_link_libraries(ib_scanner_test PRIVATE ib_client)
+add_test(NAME scanner COMMAND ib_scanner_test)
+set_tests_properties(scanner PROPERTIES TIMEOUT 60)
 add_executable(ib_contract_test tests/ContractTest.cpp)
 target_link_libraries(ib_contract_test PRIVATE ib_client)
 add_test(NAME contracts COMMAND ib_contract_test)

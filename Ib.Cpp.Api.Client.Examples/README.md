@@ -11,6 +11,7 @@ Small example programs that consume the library as an external project would (`a
 - `NewsExample.cpp` – news requests.
 - `AccountExample.cpp` – account/portfolio updates.
 - `SessionExample.cpp` – TWS time, accounts, user info, family codes, soft dollar tiers.
+- `ScannerExample.cpp` – a one-off market scan.
 - `OrderExample.cpp` – order preview and (optionally) place/cancel flow.
 
 ## Running
