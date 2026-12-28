@@ -21,7 +21,7 @@
 
 namespace orders {
     namespace {
-        constexpr const char *kPreviewPending = "A preview with this order id is in flight";
+        constexpr auto kPreviewPending = "A preview with this order id is in flight";
 
         std::unexpected<core::RequestError> invalid(const char *message) {
             return std::unexpected(core::RequestError{.code = core::kErrInvalidArgument, .message = message});
