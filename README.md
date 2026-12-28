@@ -11,9 +11,28 @@ This repository is split into three parts:
 
 ## How it works
 
-`IbClient` is the entry point. It owns the socket connection, a reader thread, message dispatching, and domain services (session, contracts, market data, history, news, account, orders). Domain operations are exposed through those services (e.g. `client.orders().place(...)`, `client.marketData().snapshot(...)`).
+`IbClient` is the entry point. It owns the socket connection, a reader thread, message dispatching, and domain services (session, contracts, market data, history, news, account, orders, scanner). Domain operations are exposed through those services (e.g. `client.orders().place(...)`, `client.marketData().snapshot(...)`).
 
 The API is protobuf-first: requests and responses use the generated IBKR protobuf message types.
+
+## Releases
+
+Each release is tagged with the TWS API version it aligns with. See [Releases](https://github.com/AnAlgoTrader/Ib.Cpp.Api.Client/releases) for the versions and their notes.
+
+To use a release from your own CMake project:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(ib_client
+        GIT_REPOSITORY https://github.com/AnAlgoTrader/Ib.Cpp.Api.Client.git
+        GIT_TAG v1050.02
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR Ib.Cpp.Api.Client
+)
+FetchContent_MakeAvailable(ib_client)
+
+target_link_libraries(your_target PRIVATE Ib.Cpp.Api.Client::client)
+```
 
 ## Build
 

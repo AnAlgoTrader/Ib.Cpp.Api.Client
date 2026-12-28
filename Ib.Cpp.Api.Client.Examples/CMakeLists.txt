@@ -10,7 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(FetchContent)
 FetchContent_Declare(ib_client
         GIT_REPOSITORY https://github.com/AnAlgoTrader/Ib.Cpp.Api.Client.git
-        GIT_TAG main
+        GIT_TAG v1050.02
         GIT_SHALLOW TRUE
         SOURCE_SUBDIR Ib.Cpp.Api.Client
 )
