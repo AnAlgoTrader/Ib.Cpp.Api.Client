@@ -1,4 +1,5 @@
 # Ib.Cpp.Api.Client (library)
+# API Version = 1050.02
 
 The rewritten IBKR client library. It builds a static library target named `ib_client` with alias `Ib.Cpp.Api.Client::client`.
 
