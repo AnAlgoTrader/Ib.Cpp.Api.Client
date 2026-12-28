@@ -43,4 +43,3 @@ cmake --build build-examples
 - Order ids are the caller's responsibility: get one with `client.session().nextOrderId()` before each new order and use it before asking again. Asking does not reserve the id. From a callback, call `requestNextOrderId()` and take the id in `ConnectionObserver::onNextValidId`.
 - Callbacks/observers run on the reader thread. Keep them short. Do not call blocking service methods from a callback (use the async `requestX()` form instead), and do not destroy the client from a callback.
 - `disconnect()` is safe to call from another thread; it waits for the reader thread to finish.
-- The library is intended for personal use; it assumes well-formed messages from TWS/Gateway.
