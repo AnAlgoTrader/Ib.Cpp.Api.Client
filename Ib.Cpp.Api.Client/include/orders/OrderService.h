@@ -1,7 +1,6 @@
 #pragma once
 
 #include <chrono>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -58,17 +57,16 @@ namespace orders {
         template<typename T>
         using Future = core::PendingRequests<T>::Future;
 
-        OrderService(core::MessageDispatcher &dispatcher, core::IMessageSender &sender, core::RequestIds &ids,
-                     std::function<int()> nextOrderId);
+        OrderService(core::MessageDispatcher &dispatcher, core::IMessageSender &sender, core::RequestIds &ids);
 
         void addObserver(std::shared_ptr<OrderObserver> observer);
 
         void removeObserver(const std::shared_ptr<OrderObserver> &observer);
 
         // ---- placing ----
-        // Returns the order id. An order without "transmit" set is transmitted; set it
+        // orderId comes from session().nextOrderId(). An order without "transmit" set is transmitted; set it
         // false to hold one back, e.g. the parent of a bracket until its last child.
-        core::Result<int> place(const protobuf::Contract &contract, const protobuf::Order &order) const;
+        core::Result<void> place(int orderId, const protobuf::Contract &contract, const protobuf::Order &order) const;
 
         // Replaces a working order of this client. Send the whole order, not just the changes.
         core::Result<void> modify(int orderId, const protobuf::Contract &contract, const protobuf::Order &order) const;
@@ -79,9 +77,12 @@ namespace orders {
         core::Result<void> cancelAll() const;
 
         // Margin and commission impact of an order, without placing it (a "what-if").
-        Future<protobuf::OpenOrder> requestPreview(const protobuf::Contract &contract, const protobuf::Order &order);
+        // While it is pending, its order id cannot be used to place or preview another order.
+        Future<protobuf::OpenOrder> requestPreview(int orderId, const protobuf::Contract &contract,
+                                                   const protobuf::Order &order);
 
-        core::Result<protobuf::OpenOrder> preview(const protobuf::Contract &contract, const protobuf::Order &order,
+        core::Result<protobuf::OpenOrder> preview(int orderId, const protobuf::Contract &contract,
+                                                  const protobuf::Order &order,
                                                   std::chrono::milliseconds timeout = kDefaultTimeout);
 
         // ---- queries ----
@@ -106,8 +107,9 @@ namespace orders {
         // Gives orders entered in TWS an id so they can be managed. Requires clientId 0.
         core::Result<void> bindManualOrders(bool enabled) const;
 
-        // Returns the order id that messages about this exercise will carry.
-        core::Result<int> exerciseOptions(const protobuf::Contract &option, ExerciseAction action, int quantity,
+        // Messages about this exercise carry orderId.
+        core::Result<void> exerciseOptions(int orderId, const protobuf::Contract &option, ExerciseAction action,
+                                           int quantity,
                                           const std::string &account, bool overrideDefault = false) const;
 
         bool onRequestError(const protobuf::ErrorMessage &error) override;
@@ -122,7 +124,8 @@ namespace orders {
 
         core::Result<void> sendOrder(int orderId, const protobuf::Contract &contract, protobuf::Order order) const;
 
-        core::Sent<protobuf::OpenOrder> sendPreview(const protobuf::Contract &contract, protobuf::Order order);
+        core::Sent<protobuf::OpenOrder> sendPreview(int orderId, const protobuf::Contract &contract,
+                                                    protobuf::Order order);
 
         core::Sent<OpenOrders> sendOpenOrders(OpenOrdersScope scope);
 
@@ -143,7 +146,6 @@ namespace orders {
 
         core::IMessageSender &sender_;
         core::RequestIds &ids_;
-        std::function<int()> nextOrderId_;
 
         core::ObserverList<OrderObserver> observers_;
 

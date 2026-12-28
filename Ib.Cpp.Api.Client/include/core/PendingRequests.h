@@ -26,7 +26,7 @@ namespace core {
             return {it->second.future, inserted};
         }
 
-        [[nodiscard]] bool contains(const int key) {
+        [[nodiscard]] bool contains(const int key) const {
             std::lock_guard lock(mutex_);
             return entries_.contains(key);
         }
@@ -83,7 +83,7 @@ namespace core {
             Future future;
         };
 
-        std::mutex mutex_;
+        mutable std::mutex mutex_;
         std::unordered_map<int, Entry> entries_;
     };
 }

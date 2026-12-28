@@ -25,14 +25,40 @@ namespace {
         for (int i = 0; i < 20; ++i) {
             CHECK(client.connect(server.options()));
             CHECK(client.isConnected());
-            // The fake server always says 100; ids must still never repeat.
-            CHECK(client.session().nextOrderId() == 100 + 2 * i);
-            CHECK(client.session().nextOrderId() == 101 + 2 * i);
             client.disconnect();
             CHECK(!client.isConnected());
         }
         CHECK(recorder->closed == 20);
         CHECK(recorder->errors == 0);
+    }
+
+    void asksForOrderIds() {
+        const FakeTws server([](const int fd) {
+            sendNextValidId(fd, 100);
+            std::string body;
+            CHECK(readFrame(fd, body));
+            CHECK(core::fromProtobufMsgId(static_cast<int>(core::MessageFramer::readBigEndian32(body.data()))) ==
+                  core::kOutReqIds);
+            sendNextValidId(fd, 105);
+            CHECK(readFrame(fd, body)); // answered only after the next request
+            CHECK(readFrame(fd, body));
+            sendNextValidId(fd, 106);
+            sendNextValidId(fd, 107);
+            CHECK(readFrame(fd, body)); // never answered
+            shutdown(fd, SHUT_RDWR);
+        });
+        IbClient client;
+        CHECK(!client.session().nextOrderId()); // not connected
+        CHECK(client.connect(server.options()));
+        const auto first = client.session().nextOrderId();
+        CHECK(first && *first == 105);
+        // The late reply to a timed out request is not handed to the next one.
+        const auto late = client.session().nextOrderId(50ms);
+        CHECK(!late && late.error().code == core::kErrTimeout);
+        const auto next = client.session().nextOrderId();
+        CHECK(next && *next == 107);
+        const auto dropped = client.session().nextOrderId();
+        CHECK(!dropped && dropped.error().code == core::kErrNotConnected);
     }
 
     void reconnectsAfterPeerDrop() {
@@ -152,6 +178,7 @@ namespace {
 
 int main() {
     connectsAndReconnects();
+    asksForOrderIds();
     reconnectsAfterPeerDrop();
     callbackMayDisconnectButNotConnect();
     throwingObserverIsContained();

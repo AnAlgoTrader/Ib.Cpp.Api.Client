@@ -50,7 +50,11 @@ int main() {
     order.set_tif("DAY");
     order.set_outsiderth(true);
 
-    if (const auto preview = client.orders().preview(contract, order); preview) {
+    const auto previewId = client.session().nextOrderId();
+    if (!previewId) {
+        return fail(previewId.error());
+    }
+    if (const auto preview = client.orders().preview(*previewId, contract, order); preview) {
         const auto &state = preview->orderstate();
         std::cout << "initial margin change " << state.initmarginchange()
                 << ", commission " << state.commissionandfees() << std::endl;
@@ -59,9 +63,12 @@ int main() {
     }
     if constexpr (!place)  return 0;
 
-    const auto orderId = client.orders().place(contract, order);
+    const auto orderId = client.session().nextOrderId();
     if (!orderId) {
         return fail(orderId.error());
+    }
+    if (const auto placed = client.orders().place(*orderId, contract, order); !placed) {
+        return fail(placed.error());
     }
     std::this_thread::sleep_for(std::chrono::seconds(3));
 

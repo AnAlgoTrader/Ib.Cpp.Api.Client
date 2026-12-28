@@ -1,9 +1,10 @@
 #pragma once
 
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <expected>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -11,6 +12,7 @@
 
 #include "ConnectError.h"
 #include "core/IConnectionListener.h"
+#include "core/IMessageSender.h"
 #include "core/IOrderMessageListener.h"
 #include "core/MessageDispatcher.h"
 #include "core/ObserverList.h"
@@ -21,7 +23,12 @@ namespace session {
     // Session/connection domain: connection events, session messages, order ids.
     class SessionService : public core::IConnectionListener {
     public:
+        static constexpr std::chrono::milliseconds kDefaultTimeout{30000};
+
         explicit SessionService(core::MessageDispatcher &dispatcher);
+
+        // Used to send requests. Set before connecting.
+        void setSender(core::IMessageSender &sender);
 
         void addObserver(std::shared_ptr<observers::ConnectionObserver> observer);
 
@@ -34,8 +41,14 @@ namespace session {
         // Receives errors and warnings about orders. Register before connecting.
         void setOrderMessageListener(core::IOrderMessageListener &listener);
 
-        // Reserves and returns the next order id. Valid once connect() has succeeded.
-        [[nodiscard]] int nextOrderId();
+        // Asks TWS for the next valid order id (reqIds). The library keeps no counter:
+        // ask before each new order, and place it before asking again. Asking does not
+        // reserve the id, so callers on several threads must coordinate.
+        [[nodiscard]] core::Result<int> nextOrderId(std::chrono::milliseconds timeout = kDefaultTimeout);
+
+        // The same without blocking. The reply also reaches onNextValidId(); from a
+        // callback, use that, as waiting on the future there would deadlock.
+        std::shared_future<core::Result<int> > requestNextOrderId();
 
         // Blocks until the first nextValidId, a close, or the timeout.
         std::expected<void, ConnectError> waitUntilReady(std::chrono::milliseconds timeout);
@@ -56,7 +69,10 @@ namespace session {
         core::ObserverList<observers::ConnectionObserver> observers_;
         std::vector<core::IRequestOwner *> requestOwners_;
         core::IOrderMessageListener *orderListener_ = nullptr;
-        std::atomic<int> nextOrderId_{0};
+        core::IMessageSender *sender_ = nullptr;
+
+        std::mutex idMutex_; // keeps the queue in the order the requests were sent
+        std::deque<std::promise<core::Result<int> > > idRequests_;
 
         std::mutex mutex_; // guards the fields below
         std::condition_variable changed_;

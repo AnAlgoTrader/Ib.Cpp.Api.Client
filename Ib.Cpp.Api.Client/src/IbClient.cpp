@@ -8,7 +8,8 @@ IbClient::IbClient()
       news_(dispatcher_, connection_, requestIds_),
       account_(dispatcher_, connection_, requestIds_),
       marketData_(dispatcher_, connection_, requestIds_),
-      orders_(dispatcher_, connection_, requestIds_, [this] { return session_.nextOrderId(); }) {
+      orders_(dispatcher_, connection_, requestIds_) {
+    session_.setSender(connection_);
     session_.addRequestOwner(contracts_);
     session_.addRequestOwner(history_);
     session_.addRequestOwner(news_);

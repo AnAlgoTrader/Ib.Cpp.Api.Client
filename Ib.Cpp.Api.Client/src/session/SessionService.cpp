@@ -1,5 +1,8 @@
 #include "session/SessionService.h"
 
+#include "IdsRequest.pb.h"
+
+#include "core/Await.h"
 #include "core/MessageCodes.h"
 #include "core/Protocol.h"
 
@@ -41,8 +44,35 @@ namespace session {
         orderListener_ = &listener;
     }
 
-    int SessionService::nextOrderId() {
-        return nextOrderId_.fetch_add(1);
+    void SessionService::setSender(core::IMessageSender &sender) {
+        sender_ = &sender;
+    }
+
+    std::shared_future<core::Result<int> > SessionService::requestNextOrderId() {
+        std::promise<core::Result<int> > promise;
+        auto future = promise.get_future().share();
+        protobuf::IdsRequest message;
+        message.set_numids(1); // required, but has no effect
+
+        std::lock_guard lock(idMutex_);
+        if (sender_ == nullptr || !sender_->send(core::kOutReqIds, message)) {
+            promise.set_value(std::unexpected(core::notSent()));
+        } else {
+            idRequests_.push_back(std::move(promise));
+        }
+        return future;
+    }
+
+    core::Result<int> SessionService::nextOrderId(const std::chrono::milliseconds timeout) {
+        if (sender_ != nullptr && sender_->onReaderThread()) {
+            return core::calledFromCallback();
+        }
+        // A request that times out stays queued, so its late reply is not handed to the next one.
+        const auto future = requestNextOrderId();
+        if (future.wait_for(timeout) != std::future_status::ready) {
+            return std::unexpected(core::RequestError{.code = core::kErrTimeout, .message = "Request timed out"});
+        }
+        return future.get();
     }
 
     std::expected<void, ConnectError> SessionService::waitUntilReady(const std::chrono::milliseconds timeout) {
@@ -63,7 +93,6 @@ namespace session {
         ready_ = false;
         closed_ = false;
         lastError_.clear();
-        // nextOrderId_ is deliberately kept: ids must not be reused after a reconnect.
     }
 
     void SessionService::onConnectAck(const observers::ConnectAck &ack) {
@@ -71,9 +100,13 @@ namespace session {
     }
 
     void SessionService::onNextValidId(const protobuf::NextValidId &msg) {
-        // Never move backwards: ids already handed out must not be reused.
-        int current = nextOrderId_.load();
-        while (current < msg.orderid() && !nextOrderId_.compare_exchange_weak(current, msg.orderid())) {
+        // Replies arrive in the order the requests were sent.
+        {
+            std::lock_guard lock(idMutex_);
+            if (!idRequests_.empty()) {
+                idRequests_.front().set_value(msg.orderid());
+                idRequests_.pop_front();
+            }
         }
 
         observers_.notify([&](observers::ConnectionObserver &o) { o.onNextValidId(msg); });
@@ -132,6 +165,13 @@ namespace session {
             closed_ = true;
         }
         changed_.notify_all();
+        {
+            std::lock_guard lock(idMutex_);
+            for (auto &request: idRequests_) {
+                request.set_value(std::unexpected(core::disconnected()));
+            }
+            idRequests_.clear();
+        }
         for (auto *owner: requestOwners_) {
             owner->onDisconnected();
         }

@@ -21,6 +21,8 @@
 
 namespace orders {
     namespace {
+        constexpr const char *kPreviewPending = "A preview with this order id is in flight";
+
         std::unexpected<core::RequestError> invalid(const char *message) {
             return std::unexpected(core::RequestError{.code = core::kErrInvalidArgument, .message = message});
         }
@@ -46,8 +48,8 @@ namespace orders {
     }
 
     OrderService::OrderService(core::MessageDispatcher &dispatcher, core::IMessageSender &sender,
-                               core::RequestIds &ids, std::function<int()> nextOrderId)
-        : sender_(sender), ids_(ids), nextOrderId_(std::move(nextOrderId)) {
+                               core::RequestIds &ids)
+        : sender_(sender), ids_(ids) {
         registerOrderHandlers(dispatcher);
         registerExecutionHandlers(dispatcher);
     }
@@ -156,24 +158,24 @@ namespace orders {
         return {};
     }
 
-    core::Result<int> OrderService::place(const protobuf::Contract &contract, const protobuf::Order &order) const {
+    core::Result<void> OrderService::place(const int orderId, const protobuf::Contract &contract,
+                                           const protobuf::Order &order) const {
         if (order.whatif()) {
             return invalid("Use preview() for a what-if order");
         }
-        if (sender_.serverVersion() == 0) {
-            return std::unexpected(core::notSent()); // no order id yet
+        if (previews_.contains(orderId)) {
+            return invalid(kPreviewPending);
         }
-        const int orderId = nextOrderId_();
-        if (const auto sent = sendOrder(orderId, contract, order); !sent) {
-            return std::unexpected(sent.error());
-        }
-        return orderId;
+        return sendOrder(orderId, contract, order);
     }
 
     core::Result<void> OrderService::modify(const int orderId, const protobuf::Contract &contract,
                                             const protobuf::Order &order) const {
         if (order.whatif()) {
             return invalid("Use preview() for a what-if order");
+        }
+        if (previews_.contains(orderId)) {
+            return invalid(kPreviewPending);
         }
         return sendOrder(orderId, contract, order);
     }
@@ -204,17 +206,16 @@ namespace orders {
         return {};
     }
 
-    core::Result<int> OrderService::exerciseOptions(const protobuf::Contract &option, const ExerciseAction action,
-                                                    const int quantity, const std::string &account,
-                                                    const bool overrideDefault) const {
+    core::Result<void> OrderService::exerciseOptions(const int orderId, const protobuf::Contract &option,
+                                                     const ExerciseAction action, const int quantity,
+                                                     const std::string &account, const bool overrideDefault) const {
         if (quantity <= 0) {
             return invalid("Quantity must be positive");
         }
-        if (sender_.serverVersion() == 0) {
-            return std::unexpected(core::notSent());
+        if (previews_.contains(orderId)) {
+            return invalid(kPreviewPending);
         }
         protobuf::ExerciseOptionsRequest message;
-        const int orderId = nextOrderId_();
         message.set_orderid(orderId);
         *message.mutable_contract() = option;
         message.set_exerciseaction(static_cast<int>(action));
@@ -224,21 +225,23 @@ namespace orders {
         if (!sender_.send(core::kOutExerciseOptions, message)) {
             return std::unexpected(core::notSent());
         }
-        return orderId;
+        return {};
     }
 
     // ---- queries ------------------------------------------------------------------
     // Entries are registered before sending, so a fast reply cannot be missed.
 
-    core::Sent<protobuf::OpenOrder> OrderService::sendPreview(const protobuf::Contract &contract,
+    core::Sent<protobuf::OpenOrder> OrderService::sendPreview(const int orderId, const protobuf::Contract &contract,
                                                               protobuf::Order order) {
         if (sender_.serverVersion() == 0) {
             return rejected<protobuf::OpenOrder>("Not connected");
         }
         order.set_whatif(true);
         order.set_transmit(true); // a what-if is never executed
-        const int orderId = nextOrderId_();
         auto [future, added] = previews_.add(orderId);
+        if (!added) {
+            return rejected<protobuf::OpenOrder>(kPreviewPending);
+        }
         if (const auto sent = sendOrder(orderId, contract, std::move(order)); !sent) {
             previews_.fail(orderId, sent.error());
         }
@@ -299,18 +302,19 @@ namespace orders {
         return sent.future.get();
     }
 
-    OrderService::Future<protobuf::OpenOrder> OrderService::requestPreview(const protobuf::Contract &contract,
+    OrderService::Future<protobuf::OpenOrder> OrderService::requestPreview(const int orderId,
+                                                                           const protobuf::Contract &contract,
                                                                            const protobuf::Order &order) {
-        return sendPreview(contract, order).future;
+        return sendPreview(orderId, contract, order).future;
     }
 
-    core::Result<protobuf::OpenOrder> OrderService::preview(const protobuf::Contract &contract,
+    core::Result<protobuf::OpenOrder> OrderService::preview(const int orderId, const protobuf::Contract &contract,
                                                             const protobuf::Order &order,
                                                             const std::chrono::milliseconds timeout) {
         if (sender_.onReaderThread()) {
             return core::calledFromCallback();
         }
-        return await(previews_, sendPreview(contract, order), timeout);
+        return await(previews_, sendPreview(orderId, contract, order), timeout);
     }
 
     OrderService::Future<OpenOrders> OrderService::requestOpenOrders(const OpenOrdersScope scope) {

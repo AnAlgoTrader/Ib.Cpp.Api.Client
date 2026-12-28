@@ -98,12 +98,12 @@ namespace {
         IbClient client;
         const auto recorder = std::make_shared<Recorder>();
         client.orders().addObserver(recorder);
-        CHECK(!client.orders().place({}, {})); // not connected: nothing sent, no id used
+        CHECK(!client.orders().place(100, {}, {})); // not connected: nothing sent
+        CHECK(!client.session().nextOrderId());
         CHECK(client.connect(server.options()));
         auto &orders = client.orders();
 
-        const auto id = orders.place({}, {});
-        CHECK(id && *id == 100);
+        CHECK(orders.place(100, {}, {}));
         CHECK(eventually([&] {
             return recorder->open == 1 && recorder->status == 1 && recorder->message == 399 &&
                    recorder->fills == 1 && recorder->commissions == 1;
@@ -111,17 +111,17 @@ namespace {
 
         protobuf::Order held;
         held.set_transmit(false);
-        CHECK(orders.place({}, held));
+        CHECK(orders.place(101, {}, held));
         protobuf::Order whatIf;
         whatIf.set_whatif(true);
-        CHECK(!orders.place({}, whatIf));
+        CHECK(!orders.place(102, {}, whatIf));
         CHECK(!orders.modify(100, {}, whatIf));
         CHECK(orders.modify(100, {}, {}));
         CHECK(orders.cancel(100));
         CHECK(orders.cancelAll());
         CHECK(orders.bindManualOrders(true));
-        CHECK(!orders.exerciseOptions({}, orders::ExerciseAction::Lapse, 0, "DU1"));
-        CHECK(orders.exerciseOptions({}, orders::ExerciseAction::Lapse, 3, "DU1"));
+        CHECK(!orders.exerciseOptions(102, {}, orders::ExerciseAction::Lapse, 0, "DU1"));
+        CHECK(orders.exerciseOptions(102, {}, orders::ExerciseAction::Lapse, 3, "DU1"));
         CHECK(eventually([&] { return done.load(); }));
     }
 
@@ -137,6 +137,11 @@ namespace {
 
             request = expect<protobuf::PlaceOrderRequest>(fd, core::kOutPlaceOrder);
             sendError(fd, request.orderid(), 201);
+
+            // Left unanswered until the client has tried to reuse its id.
+            request = expect<protobuf::PlaceOrderRequest>(fd, core::kOutPlaceOrder);
+            expect<protobuf::CancelOrderRequest>(fd, core::kOutCancelOrder);
+            writeMessage(fd, core::kInOpenOrder, openOrder(request.orderid(), true));
         });
         IbClient client;
         const auto recorder = std::make_shared<Recorder>();
@@ -145,10 +150,15 @@ namespace {
 
         protobuf::Order order;
         order.set_transmit(false);
-        const auto preview = client.orders().preview({}, order);
+        const auto preview = client.orders().preview(100, {}, order);
         CHECK(preview && preview->orderstate().initmarginchange() == 50);
-        const auto refused = client.orders().preview({}, order);
+        const auto refused = client.orders().preview(101, {}, order);
         CHECK(!refused && refused.error().code == 201);
+        const auto pending = client.orders().requestPreview(102, {}, order);
+        CHECK(!client.orders().place(102, {}, {}));
+        CHECK(!client.orders().preview(102, {}, order));
+        CHECK(client.orders().cancel(1)); // lets the server answer
+        CHECK(pending.get());
         CHECK(recorder->open == 0); // previews are not orders
     }
 

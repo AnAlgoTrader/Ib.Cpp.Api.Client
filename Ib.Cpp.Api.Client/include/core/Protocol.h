@@ -19,6 +19,7 @@ namespace core {
 
     // Outgoing message ids.
     inline constexpr int kOutPlaceOrder = 3;
+    inline constexpr int kOutReqIds = 8;
     inline constexpr int kOutCancelOrder = 4;
     inline constexpr int kOutOpenOrders = 5;
     inline constexpr int kOutExecutions = 7;
