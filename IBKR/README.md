@@ -1,4 +1,5 @@
 # IBKR (reference)
+# API Version = 1050.02
 
 Vendor-provided Interactive Brokers C++ API sources, kept in this repository as a reference while rewriting the client.
 
